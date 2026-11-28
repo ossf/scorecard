@@ -460,6 +460,34 @@ func Test_isNpmUnpinnedDownload(t *testing.T) {
 			want: false,
 		},
 		{
+			name: "npm ci with flags",
+			args: args{
+				cmd: []string{"npm", "ci", "--omit=dev"},
+			},
+			want: false,
+		},
+		{
+			name: "npm install ci installs the ci registry package",
+			args: args{
+				cmd: []string{"npm", "install", "ci"},
+			},
+			want: true,
+		},
+		{
+			name: "npm install with registry package and pinned git URL",
+			args: args{
+				cmd: []string{"npm", "install", "express", "git+https://github.com/org/repo#2cef47bebf60da141b78b085f3dea3b5733dcc12"},
+			},
+			want: true,
+		},
+		{
+			name: "npm install pinned git URL with flag",
+			args: args{
+				cmd: []string{"npm", "install", "github:nodeca/js-yaml#2cef47bebf60da141b78b085f3dea3b5733dcc12", "--save-dev"},
+			},
+			want: false,
+		},
+		{
 			name: "npm install with github: prefix and valid hash",
 			args: args{
 				cmd: []string{"npm", "install", "github:nodeca/js-yaml#2cef47bebf60da141b78b085f3dea3b5733dcc12"},

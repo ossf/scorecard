@@ -462,32 +462,54 @@ func isNpmDownload(cmd []string) bool {
 }
 
 func isNpmUnpinnedDownload(cmd []string) bool {
+	subcommandIndex := -1
 	for i := 1; i < len(cmd); i++ {
-		// `npm ci` will verify all hashes are present.
-		if strings.EqualFold(cmd[i], "ci") {
-			return false
-		}
-
-		// Check if the package is of any of the
-		// following formats: https://docs.npmjs.com/about-packages-and-modules#npm-package-git-url-formats
-		if strings.HasPrefix(cmd[i], "github:") ||
-			strings.HasPrefix(cmd[i], "git://") ||
-			strings.HasPrefix(cmd[i], "git+http://") ||
-			strings.HasPrefix(cmd[i], "git+https://") {
-			// We expect the URL to only have 1 #, but
-			// we can check whether it has more and
-			// is invalid.
-			s := strings.SplitN(cmd[i], "#", 5)
-			if len(s) != 2 {
-				return true
-			}
-			// validate that this is a hash
-			if gitCommitHashRegex.MatchString(s[1]) {
-				return false
-			}
+		if strings.EqualFold(cmd[i], "install") ||
+			strings.EqualFold(cmd[i], "i") ||
+			strings.EqualFold(cmd[i], "install-test") ||
+			strings.EqualFold(cmd[i], "update") ||
+			strings.EqualFold(cmd[i], "ci") {
+			subcommandIndex = i
+			break
 		}
 	}
-	return true
+	if subcommandIndex == -1 {
+		return true
+	}
+
+	// `npm ci` verifies all hashes from the lockfile. Anywhere else, "ci" is
+	// a registry package name rather than the subcommand.
+	if strings.EqualFold(cmd[subcommandIndex], "ci") {
+		return false
+	}
+
+	// Every package installed by an install-style subcommand must be pinned.
+	// A single registry package makes the whole command unpinned, even when
+	// another argument is a git URL pinned to a commit hash.
+	sawPackage := false
+	for i := subcommandIndex + 1; i < len(cmd); i++ {
+		arg := cmd[i]
+		if strings.HasPrefix(arg, "-") {
+			continue
+		}
+		sawPackage = true
+
+		// Check if the package is of any of the following formats:
+		// https://docs.npmjs.com/about-packages-and-modules#npm-package-git-url-formats
+		if !strings.HasPrefix(arg, "github:") &&
+			!strings.HasPrefix(arg, "git://") &&
+			!strings.HasPrefix(arg, "git+http://") &&
+			!strings.HasPrefix(arg, "git+https://") {
+			return true
+		}
+		// We expect the URL to only have 1 #, but we can check whether it
+		// has more and is invalid.
+		parts := strings.SplitN(arg, "#", 5)
+		if len(parts) != 2 || !gitCommitHashRegex.MatchString(parts[1]) {
+			return true
+		}
+	}
+	return !sawPackage
 }
 
 func isGoDownload(cmd []string) bool {
