@@ -130,7 +130,7 @@ var languageFuzzSpecs = map[clients.LanguageName]languageFuzzConfig{
 	},
 	clients.Python: {
 		filePatterns: []string{"*.py"},
-		funcPattern:  `import atheris`,
+		funcPattern:  `(\bimport\s+atheris\b|\bfrom\s+atheris\s+import\b)`,
 		Name:         fuzzers.PythonAtheris,
 		Desc: asPointer(
 			"Python fuzzing by way of Atheris"),
