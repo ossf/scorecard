@@ -71,3 +71,9 @@
   release, for the new requirements. Confirm the conformance and Gemara
   test fixtures, which come from a test-only release, need no change.
   Run conformance mode on ossf/scorecard to check the new results.
+
+## 7. Graduation follow-ups
+
+- [x] 7.1 When data collection fails, write results with each evaluated
+  requirement `UNKNOWN` instead of no output, and exit with status 1
+  ([#5452](https://github.com/ossf/scorecard/issues/5452)).

@@ -132,6 +132,33 @@ func TestEvaluateInsideProfile(t *testing.T) {
 	}
 }
 
+// TestEvaluateUnknown covers a run that collected no data. No mapping is
+// evaluated: each mapped requirement in the profile is UNKNOWN, and
+// applicability and coverage are as Evaluate reports them.
+func TestEvaluateUnknown(t *testing.T) {
+	t.Parallel()
+	const why = "Could not collect the data. "
+	results, notEvaluated := EvaluateUnknown(testRelease(), "level-1", why)
+
+	none := []finding.Finding{}
+	want := []RequirementResult{
+		{Requirement: "TEST-01.01", Result: Unknown, Explanation: why, Evidence: none},
+		{Requirement: "TEST-01.02", Result: Unknown, Explanation: why, Evidence: none},
+		{Requirement: "TEST-01.03", Result: Unknown, Explanation: why, Evidence: none},
+		{Requirement: "TEST-01.04", Result: Unknown, Explanation: why, Evidence: none},
+		{
+			Requirement: "TEST-01.05", Result: NotApplicable,
+			Explanation: "TEST-01.05 does not apply to level-1.", Evidence: none,
+		},
+	}
+	if diff := cmp.Diff(want, results, cmp.AllowUnexported(finding.Finding{})); diff != "" {
+		t.Errorf("results  (-want +got):\n%s", diff)
+	}
+	if diff := cmp.Diff([]string{"TEST-02.01"}, notEvaluated); diff != "" {
+		t.Errorf("notEvaluated  (-want +got):\n%s", diff)
+	}
+}
+
 func TestReleaseProbes(t *testing.T) {
 	t.Parallel()
 	rel := testRelease()

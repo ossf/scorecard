@@ -120,8 +120,11 @@ so. A repository ruleset with any bypass actor gives `NEEDS_REVIEW`.
 | `NEEDS_REVIEW` | Evidence exists, but deciding needs judgment. |
 
 If Scorecard can't collect the data at all, for example because the token
-lacks a permission the platform requires, the run fails with an error and
-writes no results.
+lacks a permission the platform requires, it still writes results: each
+requirement it evaluates for the profile is `UNKNOWN`, and the explanation
+gives the error. The command then exits with status 1. Scorecard couldn't
+look up the commit, so the output records the one you passed with
+`--commit`, or no commit if you didn't pass one.
 
 For OSPS-AC-03.01, a default branch that requires pull requests but lets
 administrators bypass the rule is `NEEDS_REVIEW`: the requirement doesn't
