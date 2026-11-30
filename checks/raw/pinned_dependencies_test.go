@@ -506,6 +506,27 @@ func TestActionPinnedByLockfile(t *testing.T) {
 			lf:       &lf,
 			ispinned: false,
 		},
+		{
+			desc:     "reusable workflow call is not pinned by lockfile",
+			pathfn:   ".github/workflows/workflow-pinned-by-lockfile.yaml",
+			uses:     "actions/checkout/.github/workflows/reusable.yml@v4.1.1",
+			lf:       &lf,
+			ispinned: false,
+		},
+		{
+			desc:     "uses value with empty owner",
+			pathfn:   ".github/workflows/workflow-pinned-by-lockfile.yaml",
+			uses:     "/checkout@v4.1.1",
+			lf:       &lf,
+			ispinned: false,
+		},
+		{
+			desc:     "uses value with expression",
+			pathfn:   ".github/workflows/workflow-pinned-by-lockfile.yaml",
+			uses:     "actions/checkout@${{ inputs.ref }}",
+			lf:       &lf,
+			ispinned: false,
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.desc, func(t *testing.T) {
@@ -556,19 +577,16 @@ dependencies:
     owner_id: 44036562
     repo_id: 197814629
 `
-	const noDependency = `version: v9.9.9
-workflows:
-  .github/workflows/ci.yaml:
-    - actions/checkout@v4.1.1
-dependencies: {}
-`
 	const future = `version: v9.9.9
 workflows:
   .github/workflows/ci.yaml:
     - actions/checkout@v4.1.1
 dependencies:
   actions/checkout@v4.1.1:
+    ref: v4.1.1
     commit: sha1-b4ffde65f46336ab88eb53be808477a3936bae11
+    owner_id: 44036562
+    repo_id: 197814629
 `
 
 	tests := []struct {
@@ -582,9 +600,7 @@ dependencies:
 		{name: "v0.0.3 home-host (tenant) pin", content: v3, uses: "tenant-org/internal-action@v1", ispinned: true},
 		{name: "v0.0.3 unrecorded ref", content: v3, uses: "tenant-org/internal-action@v2", ispinned: false},
 		{name: "v0.0.2 still supported", content: v2, uses: "actions/checkout@v4.1.1", ispinned: true},
-		{name: "newer version is read best-effort with a warning", content: future, uses: "actions/checkout@v4.1.1", ispinned: true, warns: true},
-		{name: "newer version, pin without a dependency entry", content: noDependency, uses: "actions/checkout@v4.1.1", ispinned: false, warns: true},
-		{name: "newer version, unrecorded ref", content: future, uses: "actions/checkout@v3", ispinned: false, warns: true},
+		{name: "newer unsupported version is ignored with a warning", content: future, uses: "actions/checkout@v4.1.1", ispinned: false, warns: true},
 		{name: "malformed lockfile is ignored with a warning", content: "version: [", uses: "actions/checkout@v4.1.1", ispinned: false, warns: true},
 	}
 	for _, tt := range tests {
@@ -640,8 +656,8 @@ func TestLoadActionsLockfile(t *testing.T) {
 			Dlogger:    dl,
 		}
 		lf, err := loadActionsLockfile(req)
-		if err != nil || lf == nil {
-			t.Fatalf("expected a lockfile, got %v, %v", lf, err)
+		if err != nil || lf != nil {
+			t.Fatalf("expected unsupported future lockfile to be ignored, got %v, %v", lf, err)
 		}
 		if n := len(dl.Flush()); n != 1 {
 			t.Fatalf("expected 1 logged warning, got %d", n)
@@ -715,13 +731,56 @@ func TestCollectGitHubActionsWorkflowPinningWithLockfile(t *testing.T) {
 	}
 }
 
-func TestActionLockfileKeyInvalid(t *testing.T) {
+func TestWorkflowCallNotPinnedByLockfile(t *testing.T) {
 	t.Parallel()
 
-	for _, uses := range []string{"actions/checkout", "@v4", "actions/checkout@", "checkout@v4", "/repo@v1"} {
-		if key, ok := actionLockfileKey(uses); ok {
-			t.Errorf("actionLockfileKey(%q) = %q, want no key", uses, key)
+	lockContent, err := os.ReadFile("./testdata/.github/workflows/actions.lock")
+	if err != nil {
+		t.Fatalf("cannot read lockfile fixture: %v", err)
+	}
+	lf, err := lockfile.Parse(lockContent)
+	if err != nil {
+		t.Fatalf("cannot parse lockfile fixture: %v", err)
+	}
+
+	workflow := []byte(`name: lockfile-and-reusable
+on: push
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4.1.1
+  reuse:
+    uses: actions/checkout/.github/workflows/reusable.yml@v4.1.1
+`)
+
+	var r checker.PinningDependenciesData
+	_, err = validateGitHubActionWorkflow(
+		".github/workflows/workflow-pinned-by-lockfile.yaml",
+		workflow,
+		&r,
+		(*checker.CheckRequest)(nil),
+		(*immutableReleaseCache)(nil),
+		&lf,
+	)
+	if err != nil {
+		t.Fatalf("validateGitHubActionWorkflow: %v", err)
+	}
+
+	want := map[string]bool{
+		"actions/checkout": true,
+		"actions/checkout/.github/workflows/reusable.yml": false,
+	}
+	got := make(map[string]bool, len(r.Dependencies))
+	for i := range r.Dependencies {
+		dep := &r.Dependencies[i]
+		if dep.Name == nil || dep.Pinned == nil {
+			t.Fatalf("unexpected nil Name or Pinned on dependency: %+v", dep)
 		}
+		got[*dep.Name] = *dep.Pinned
+	}
+	if diff := cmp.Diff(want, got); diff != "" {
+		t.Fatalf("pinning mismatch (-want +got):\n%s", diff)
 	}
 }
 

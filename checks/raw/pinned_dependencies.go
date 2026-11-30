@@ -25,7 +25,6 @@ import (
 
 	"github.com/github/actions-lockfile/go/pkg/lockfile"
 	"github.com/moby/buildkit/frontend/dockerfile/parser"
-	"go.yaml.in/yaml/v3"
 
 	"github.com/ossf/scorecard/v5/checker"
 	"github.com/ossf/scorecard/v5/checks/fileparser"
@@ -771,37 +770,19 @@ func loadActionsLockfile(c *checker.CheckRequest) (*lockfile.File, error) {
 	return lf, nil
 }
 
-// parseActionsLockfile parses lockfile content. Schema versions newer than this build knows are
-// assumed to stay backwards compatible: only the per-workflow pin keys are read and a warning
-// is returned. A malformed lockfile yields a nil file and a warning, so standard SHA-based
-// detection applies.
+// parseActionsLockfile parses lockfile content. A malformed lockfile or one
+// with a schema version newer than this build supports yields a nil file and a
+// warning, so standard SHA-based detection applies.
 func parseActionsLockfile(content []byte) (*lockfile.File, string) {
 	parsed, err := lockfile.Parse(content)
 	if err == nil {
 		return &parsed, ""
 	}
-	if !errors.Is(err, lockfile.ErrFutureVersion) {
-		return nil, fmt.Sprintf("ignoring malformed actions lockfile: %v", err)
+	if errors.Is(err, lockfile.ErrFutureVersion) {
+		return nil, fmt.Sprintf("ignoring actions lockfile with unsupported future version "+
+			"(supported up to %s); consider updating Scorecard: %v", lockfile.Version, err)
 	}
-
-	var minimal struct {
-		Workflows    map[string][]string `yaml:"workflows"`
-		Dependencies map[string]struct {
-			Commit string `yaml:"commit"`
-		} `yaml:"dependencies"`
-		Version string `yaml:"version"`
-	}
-	if yamlErr := yaml.Unmarshal(content, &minimal); yamlErr != nil {
-		return nil, fmt.Sprintf("ignoring malformed actions lockfile: %v", yamlErr)
-	}
-	deps := make(map[string]lockfile.Action, len(minimal.Dependencies))
-	for key, dep := range minimal.Dependencies {
-		deps[key] = lockfile.Action{Commit: dep.Commit}
-	}
-	return &lockfile.File{Version: minimal.Version, Workflows: minimal.Workflows, Dependencies: deps},
-		fmt.Sprintf("actions lockfile version %q is newer than the supported %q, "+
-			"assuming it is backwards compatible and reading pins only; consider updating Scorecard",
-			minimal.Version, lockfile.Version)
+	return nil, fmt.Sprintf("ignoring malformed actions lockfile: %v", err)
 }
 
 func applyWorkflowPinningRemediations(rm *remediation.RemediationMetadata, d []checker.Dependency) {
@@ -890,7 +871,8 @@ var validateGitHubActionWorkflow fileparser.DoWhileTrueOnFileContent = func(
 
 		if job.WorkflowCall != nil && job.WorkflowCall.Uses != nil {
 			if !isSameRepositoryReference(job.WorkflowCall.Uses.Value) {
-				dep := newGHActionDependency(c, cache, job.WorkflowCall.Uses.Value, pathfn, job.WorkflowCall.Uses.Pos.Line, lf)
+				// Reusable workflows are not locked by actions.lock (github/gh-actions-lock#179).
+				dep := newGHActionDependency(c, cache, job.WorkflowCall.Uses.Value, pathfn, job.WorkflowCall.Uses.Pos.Line, nil)
 				pdata.Dependencies = append(pdata.Dependencies, dep)
 			}
 		}
@@ -992,10 +974,11 @@ func isActionPinnedByLockfile(actionUses, pathfn string, lf *lockfile.File) bool
 		return false
 	}
 
-	key, ok := actionLockfileKey(actionUses)
-	if !ok {
+	ref := lockfile.ParseActionRef(actionUses)
+	if ref == nil {
 		return false
 	}
+	key := lockfile.IndexKey(ref.Owner, ref.Repo, ref.Ref)
 
 	for _, pin := range pins {
 		if pin == key {
@@ -1004,28 +987,6 @@ func isActionPinnedByLockfile(actionUses, pathfn string, lf *lockfile.File) bool
 		}
 	}
 	return false
-}
-
-// actionLockfileKey normalizes a workflow `uses:` value down to the
-// repo-scoped pin key (`OWNER/REPO@REF`) used by the lockfile. A `uses:` value
-// may reference a sub-path within an action's repo (e.g. `actions/cache/save@v4`),
-// but gh-actions-lock pins are recorded at repo+ref granularity, matching the
-// runner, which downloads `owner/repo@ref` once and reuses the tree for any
-// sub-action path.
-func actionLockfileKey(actionUses string) (string, bool) {
-	atIdx := strings.IndexByte(actionUses, '@')
-	if atIdx <= 0 || atIdx == len(actionUses)-1 {
-		return "", false
-	}
-	repoPath := actionUses[:atIdx]
-	ref := actionUses[atIdx+1:]
-
-	parts := strings.SplitN(repoPath, "/", 3)
-	if len(parts) < 2 || parts[0] == "" || parts[1] == "" {
-		return "", false
-	}
-
-	return lockfile.IndexKey(parts[0], parts[1], ref), true
 }
 
 // isActionPinnedByImmutableRelease reports whether actionUses references a
