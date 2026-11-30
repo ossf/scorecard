@@ -46,6 +46,13 @@ func TestReSBOMFile(t *testing.T) {
 		{name: "CMake template", filename: "sbom.cdx.json.in", want: false},
 		{name: "detached signature", filename: "app.cdx.json.sig", want: false},
 		{name: "JSON Lines", filename: "app.cdx.jsonl", want: false},
+		// Compressed and spreadsheet SBOMs are intentionally out of scope:
+		// neither appears in the SBOM Everywhere table linked from docs/checks.md.
+		{name: "gzip-compressed SPDX JSON", filename: "a.spdx.json.gz", want: false},
+		{name: "gzip-compressed CycloneDX JSON", filename: "a.cdx.json.gz", want: false},
+		{name: "zip-compressed CycloneDX JSON", filename: "a.cdx.json.zip", want: false},
+		{name: "SPDX XLS", filename: "a.spdx.xls", want: false},
+		{name: "SPDX XLSX", filename: "a.spdx.xlsx", want: false},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
