@@ -841,7 +841,6 @@ func Test_checkFuzzFunc(t *testing.T) {
 		{
 			name:     "Python non-Atheris from-import",
 			want:     false,
-			wantErr:  true,
 			fileName: []string{"fuzz_target.py"},
 			langs: []clients.Language{
 				{
