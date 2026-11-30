@@ -88,8 +88,10 @@ var reGroupNames = reLicenseFile.SubexpNames()
 //     can get caught up in the filename match (like 'license.yaml'), therefore
 //     the need to accept a host of file extensions which could likely contain
 //     license information.
+// Anchored: the whole extension has to be one of these, so that for example
+// ".dock" does not pass because it starts with ".doc".
 var reLicenseFileExts = regexp.MustCompile(
-	`(?i)` +
+	`(?i)^` +
 		`(` +
 		`\.adoc|` +
 		`\.asc|` +
@@ -101,7 +103,7 @@ var reLicenseFileExts = regexp.MustCompile(
 		`\.rst|` +
 		`\.txt|` +
 		`\.xml` +
-		`)`,
+		`)$`,
 )
 
 // License retrieves the raw data for the License check.
@@ -297,7 +299,7 @@ func validateSpdxIDAndExt(matches []string, spdx, ext string) (string, string) {
 	// start with a digit.
 	if ext != "" && spdx != "" && strings.Contains(spdx, ext) {
 		spdxDigitInExt := regexp.MustCompile(`\.[[:digit:]]`)
-		if !extensionOK(ext) && len(spdxDigitInExt.FindStringSubmatch(spdx)) > 0 {
+		if !extensionOK(ext) && len(spdxDigitInExt.FindStringSubmatch(ext)) > 0 {
 			ext = ""
 		} else {
 			spdx = strings.ReplaceAll(spdx, ext, "")
