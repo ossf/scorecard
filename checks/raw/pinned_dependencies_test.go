@@ -577,6 +577,23 @@ dependencies:
     owner_id: 44036562
     repo_id: 197814629
 `
+	const v1 = `version: v0.0.1
+workflows:
+  .github/workflows/ci.yaml:
+    - actions/checkout@v4.1.1:sha1-b4ffde65f46336ab88eb53be808477a3936bae11
+    - actions/setup-go@main:sha1-0123456789abcdef0123456789abcdef01234567
+dependencies:
+  actions/checkout@v4.1.1:sha1-b4ffde65f46336ab88eb53be808477a3936bae11:
+    tag: v4.1.1
+    commit: sha1-b4ffde65f46336ab88eb53be808477a3936bae11
+    owner_id: 44036562
+    repo_id: 197814629
+  actions/setup-go@main:sha1-0123456789abcdef0123456789abcdef01234567:
+    branch: main
+    commit: sha1-0123456789abcdef0123456789abcdef01234567
+    owner_id: 44036562
+    repo_id: 197814630
+`
 	const future = `version: v9.9.9
 workflows:
   .github/workflows/ci.yaml:
@@ -600,6 +617,9 @@ dependencies:
 		{name: "v0.0.3 home-host (tenant) pin", content: v3, uses: "tenant-org/internal-action@v1", ispinned: true},
 		{name: "v0.0.3 unrecorded ref", content: v3, uses: "tenant-org/internal-action@v2", ispinned: false},
 		{name: "v0.0.2 still supported", content: v2, uses: "actions/checkout@v4.1.1", ispinned: true},
+		{name: "v0.0.1 tag pin migrated", content: v1, uses: "actions/checkout@v4.1.1", ispinned: true},
+		{name: "v0.0.1 branch pin migrated", content: v1, uses: "actions/setup-go@main", ispinned: true},
+		{name: "v0.0.1 unrecorded ref", content: v1, uses: "actions/checkout@v4.1.2", ispinned: false},
 		{name: "newer unsupported version is ignored with a warning", content: future, uses: "actions/checkout@v4.1.1", ispinned: false, warns: true},
 		{name: "malformed lockfile is ignored with a warning", content: "version: [", uses: "actions/checkout@v4.1.1", ispinned: false, warns: true},
 	}
