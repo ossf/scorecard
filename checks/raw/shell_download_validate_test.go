@@ -425,6 +425,20 @@ func Test_isGoUnpinnedDownload(t *testing.T) {
 			want: true,
 		},
 		{
+			name: "go install bare -buildvcs @latest",
+			args: args{
+				cmd: []string{"go", "install", "-buildvcs", "github.com/org/name@latest"},
+			},
+			want: true,
+		},
+		{
+			name: "go get bare -buildvcs @master",
+			args: args{
+				cmd: []string{"go", "get", "-buildvcs", "github.com/org/name@master"},
+			},
+			want: true,
+		},
+		{
 			name: "go install -trimpath pinned hash",
 			args: args{
 				cmd: []string{"go", "install", "-trimpath", "github.com/org/name@1111111111ccccccccccaaaaaaaaaa9999999999"},
