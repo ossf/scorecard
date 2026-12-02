@@ -501,9 +501,10 @@ func isGoDownload(cmd []string) bool {
 }
 
 // goFlagsWithValue are the go build flags that read their value from the
-// next argument when it isn't given as -flag=value.
+// next argument when it isn't given as -flag=value. -buildvcs is left out
+// because cmd/go treats it as a boolean flag (a bare -buildvcs means true).
 var goFlagsWithValue = []string{
-	"-C", "-asmflags", "-buildmode", "-buildvcs", "-compiler", "-covermode", "-coverpkg",
+	"-C", "-asmflags", "-buildmode", "-compiler", "-covermode", "-coverpkg",
 	"-exec", "-gccgoflags", "-gcflags", "-installsuffix", "-ldflags", "-mod", "-modfile",
 	"-o", "-overlay", "-p", "-pgo", "-pkgdir", "-tags", "-toolexec",
 }
