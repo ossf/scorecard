@@ -47,6 +47,7 @@ func containsUntrustedContextPattern(variable string) bool {
 			`commits.*\.author\.name|` +
 			`blocked_user\.name|` +
 			`blocked_user\.email|` +
+			`fork\.forkee\.name|` +
 			`pull_request\.head\.ref|` +
 			`pull_request\.head\.label|` +
 			`pull_request\.head\.repo\.default_branch).*`)
