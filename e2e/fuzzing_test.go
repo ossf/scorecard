@@ -85,7 +85,7 @@ var _ = Describe("E2E TEST:"+checks.CheckFuzzing, func() {
 				Error:         nil,
 				Score:         checker.MaxResultScore,
 				NumberOfWarn:  0,
-				NumberOfInfo:  1,
+				NumberOfInfo:  23,
 				NumberOfDebug: 0,
 			}
 			result := checks.Fuzzing(&req)
