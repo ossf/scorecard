@@ -893,6 +893,54 @@ func Test_checkFuzzFunc(t *testing.T) {
 			fileContent: "from atheris import FuzzedDataProvider, instrument_all",
 		},
 		{
+			name:     "Python with Atheris via import alias",
+			want:     true,
+			fileName: []string{"fuzz_test.py"},
+			langs: []clients.Language{
+				{
+					Name:     clients.Python,
+					NumLines: 50,
+				},
+			},
+			fileContent: "import atheris as ath",
+		},
+		{
+			name:     "Python with Atheris via submodule import",
+			want:     true,
+			fileName: []string{"fuzz_test.py"},
+			langs: []clients.Language{
+				{
+					Name:     clients.Python,
+					NumLines: 50,
+				},
+			},
+			fileContent: "from atheris.utils import y",
+		},
+		{
+			name:     "Python with non-Atheris prefix module import",
+			want:     false,
+			fileName: []string{"test_app.py"},
+			langs: []clients.Language{
+				{
+					Name:     clients.Python,
+					NumLines: 50,
+				},
+			},
+			fileContent: "import atheris_helpers",
+		},
+		{
+			name:     "Python with non-Atheris prefix module from-import",
+			want:     false,
+			fileName: []string{"test_app.py"},
+			langs: []clients.Language{
+				{
+					Name:     clients.Python,
+					NumLines: 50,
+				},
+			},
+			fileContent: "from atheris_extras import z",
+		},
+		{
 			name:     "Python with no fuzzing",
 			want:     false,
 			fileName: []string{"test_app.py"},
