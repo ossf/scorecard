@@ -83,6 +83,16 @@ func TestGitHubWorkflowShell(t *testing.T) {
 			expectedShells: []string{"pwsh"},
 		},
 		{
+			name:           "runner group without labels",
+			filename:       "../testdata/.github/workflows/github-workflow-shells-runner-group.yaml",
+			expectedShells: []string{"bash"},
+		},
+		{
+			name:           "runner group with windows label",
+			filename:       "../testdata/.github/workflows/github-workflow-shells-runner-group-windows.yaml",
+			expectedShells: []string{"pwsh"},
+		},
+		{
 			name:           "windows specified in 'if'",
 			filename:       "../testdata/.github/workflows/github-workflow-shells-runner-windows-ubuntu.yaml",
 			expectedShells: append(repeatItem("pwsh", 7), repeatItem("bash", 4)...),
