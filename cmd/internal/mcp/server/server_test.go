@@ -150,6 +150,47 @@ func TestGetRepoScoreTool(t *testing.T) {
 	}
 }
 
+func TestGetRepoScoreIncludesCatalogRisk(t *testing.T) {
+	t.Parallel()
+	fixture := fakeResult()
+	fixture.Checks = append(fixture.Checks, model.Check{Name: "Future-Check", Score: 0})
+	cs, done := newTestSession(t, &fakeProvider{result: fixture})
+	defer done()
+
+	res, err := cs.CallTool(context.Background(), &mcp.CallToolParams{
+		Name:      "get_repo_score",
+		Arguments: map[string]any{"repo": "ossf/scorecard"},
+	})
+	if err != nil {
+		t.Fatalf("CallTool: %v", err)
+	}
+	if res.IsError {
+		t.Fatalf("unexpected tool error: %v", res.Content)
+	}
+	type summary struct {
+		Name  string          `json:"name"`
+		Risk  json.RawMessage `json:"risk"`
+		Score int             `json:"score"`
+	}
+	out := decodeStructured[struct {
+		Checks []summary `json:"checks"`
+	}](t, res)
+	want := []summary{
+		{Name: "Code-Review", Score: 10, Risk: json.RawMessage(`"High"`)},
+		{Name: "Fuzzing", Score: -1, Risk: json.RawMessage(`"Medium"`)},
+		{Name: "Future-Check", Score: 0},
+	}
+	if len(out.Checks) != len(want) {
+		t.Fatalf("got %d checks, want %d", len(out.Checks), len(want))
+	}
+	for i, check := range out.Checks {
+		if check.Name != want[i].Name || check.Score != want[i].Score || string(check.Risk) != string(want[i].Risk) {
+			t.Errorf("check %d = {%s, %d, %s}, want {%s, %d, %s}", i,
+				check.Name, check.Score, check.Risk, want[i].Name, want[i].Score, want[i].Risk)
+		}
+	}
+}
+
 func TestGetRepoScoreInvalidCommit(t *testing.T) {
 	t.Parallel()
 	cs, done := newTestSession(t, &fakeProvider{result: fakeResult()})
