@@ -6,6 +6,7 @@ This page answers frequently asked questions about Scorecard, including its purp
   - [Can I preview my project's score?](#can-i-preview-my-projects-score)
   - [What is the difference between Scorecard and other Code Scanning tools?](#what-is-the-difference-between-scorecard-and-other-code-scanning-tools)
   - [Wasn't this project called "Scorecards" (plural)?](#wasnt-this-project-called-scorecards-plural)
+  - [How do I dismiss a Scorecard code scanning alert?](#how-do-i-dismiss-a-scorecard-code-scanning-alert)
 
 ## Check-Specific Questions
   - [Binary-Artifacts: Can I allowlist testing artifacts?](#binary-artifacts-can-i-allowlist-testing-artifacts)
@@ -44,6 +45,18 @@ Most code scanning tools are focused on detecting specific vulnerabilities alrea
 ### Wasn't this project called "Scorecards" (plural)?
 
 Yes, kind of. The project was initially called "Security Scorecards" but that form wasn't used consistently. In particular, the repo was named "scorecard" and so was the program. Over time people started referring to either form (singular and plural) and the inconsistency became prevalent. To end this situation the decision was made to consolidate over the use of the singular form in keeping with the repo and program name, drop the "Security" part and use "OpenSSF" instead to ensure uniqueness. One should therefore refer to this project as "OpenSSF Scorecard" or "Scorecard" for short.
+
+### How do I dismiss a Scorecard code scanning alert?
+
+If you disagree with an alert or don't plan to fix it, you can dismiss it on GitHub:
+
+1. Go to your repository's **Security and quality** tab and select **Code scanning**.
+2. Open the alert.
+3. Click **Dismiss alert** and choose a reason. You can add a comment to record your decision.
+
+Dismissing an alert doesn't change your Scorecard score. For details, including how to reopen an alert, see GitHub's documentation on [dismissing code scanning alerts](https://docs.github.com/en/code-security/how-tos/manage-security-alerts/manage-code-scanning-alerts/resolve-alerts#dismissing-alerts).
+
+If one of the [maintainer annotation](../config/README.md) reasons applies, such as `test-data` or `not-applicable`, you can also annotate the check in your repository's `scorecard.yml` file. Scorecard leaves annotated checks out of its SARIF results, which GitHub uses to create code scanning alerts. An annotation applies to the whole check, not to a single alert.
 
 ## Check-specific Questions
 
