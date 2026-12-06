@@ -32,10 +32,9 @@ func writeJSON(t *testing.T, w http.ResponseWriter, body string) {
 	}
 }
 
-func TestClientBasicOperations(t *testing.T) {
-	t.Parallel()
-
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+func newTestGiteaServer(t *testing.T) *httptest.Server {
+	t.Helper()
+	return httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		switch r.URL.Path {
 		case "/api/v1/repos/owner/repo":
@@ -66,6 +65,12 @@ func TestClientBasicOperations(t *testing.T) {
 			w.WriteHeader(http.StatusNotFound)
 		}
 	}))
+}
+
+func TestClientBasicOperations(t *testing.T) {
+	t.Parallel()
+
+	srv := newTestGiteaServer(t)
 	defer srv.Close()
 
 	client, err := CreateGiteaClient(context.Background(), srv.URL)

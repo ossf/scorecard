@@ -69,26 +69,26 @@ type apiCommit struct {
 }
 
 type apiIssue struct {
-	CreatedAt time.Time `json:"created_at"`
 	User      struct {
 		Login string `json:"login"`
 		ID    int64  `json:"id"`
 	} `json:"user"`
-	State  string `json:"state"`
-	Number int64  `json:"number"`
+	State     string    `json:"state"`
+	CreatedAt time.Time `json:"created_at"`
+	Number    int64     `json:"number"`
 }
 
 type apiRelease struct {
-	CreatedAt time.Time `json:"created_at"`
 	Assets    []struct {
 		Name               string `json:"name"`
 		BrowserDownloadURL string `json:"browser_download_url"`
 	} `json:"assets"`
-	TagName    string `json:"tag_name"`
-	Target     string `json:"target_commitish"`
-	URL        string `json:"url"`
-	Draft      bool   `json:"draft"`
-	Prerelease bool   `json:"prerelease"`
+	TagName    string    `json:"tag_name"`
+	Target     string    `json:"target_commitish"`
+	URL        string    `json:"url"`
+	CreatedAt  time.Time `json:"created_at"`
+	Draft      bool      `json:"draft"`
+	Prerelease bool      `json:"prerelease"`
 }
 
 type apiUser struct {
