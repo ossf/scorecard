@@ -27,6 +27,9 @@ import (
 	"github.com/ossf/scorecard/v5/clients/githubrepo"
 	"github.com/ossf/scorecard/v5/clients/gitlabrepo"
 	"github.com/ossf/scorecard/v5/clients/ossfuzz"
+	"github.com/ossf/scorecard/v5/finding"
+	"github.com/ossf/scorecard/v5/internal/fuzzers"
+	"github.com/ossf/scorecard/v5/probes/fuzzed"
 	scut "github.com/ossf/scorecard/v5/utests"
 )
 
@@ -81,15 +84,21 @@ var _ = Describe("E2E TEST:"+checks.CheckFuzzing, func() {
 				Repo:        repo,
 				Dlogger:     &dl,
 			}
-			expected := scut.TestReturn{
-				Error:         nil,
-				Score:         checker.MaxResultScore,
-				NumberOfWarn:  0,
-				NumberOfInfo:  1,
-				NumberOfDebug: 0,
-			}
 			result := checks.Fuzzing(&req)
-			scut.ValidateTestReturn(GinkgoTB(), "use fuzzing", &expected, &result, &dl)
+			Expect(result.Error).Should(BeNil())
+			Expect(result.Score).Should(Equal(checker.MaxResultScore))
+			// libtiff vendors its fuzzing harnesses in the repository, so the
+			// total number of info messages grows and shrinks with upstream
+			// changes that Scorecard does not control. What this spec must
+			// guarantee is that the OSS-Fuzz integration is detected for a
+			// GitLab-hosted repo, so assert on that finding instead of an
+			// exact info count.
+			Expect(scut.ValidateLogMessage(func(msg checker.LogMessage, t checker.DetailType) bool {
+				return t == checker.DetailInfo &&
+					msg.Finding != nil &&
+					msg.Finding.Outcome == finding.OutcomeTrue &&
+					msg.Finding.Values[fuzzed.ToolKey] == fuzzers.OSSFuzz
+			}, &dl)).Should(BeTrue())
 			Expect(repoClient.Close()).Should(BeNil())
 			Expect(ossFuzzRepoClient.Close()).Should(BeNil())
 		})
