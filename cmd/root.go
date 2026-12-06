@@ -31,6 +31,7 @@ import (
 	"github.com/ossf/scorecard/v5/checker"
 	"github.com/ossf/scorecard/v5/clients"
 	"github.com/ossf/scorecard/v5/clients/azuredevopsrepo"
+	"github.com/ossf/scorecard/v5/clients/gitearepo"
 	"github.com/ossf/scorecard/v5/clients/githubrepo"
 	"github.com/ossf/scorecard/v5/clients/gitlabrepo"
 	"github.com/ossf/scorecard/v5/clients/localdir"
@@ -294,6 +295,15 @@ func makeRepo(uri string) (clients.Repo, error) {
 		if azuredevopsrepo.HasAzureDevOpsHost(uri) {
 			return nil, fmt.Errorf("unable to parse Azure DevOps repository URI: %w", errAzureDevOps)
 		}
+	}
+
+	if gitearepo.HasGiteaHost(uri) {
+		var errGitea error
+		repo, errGitea = gitearepo.MakeGiteaRepo(uri)
+		if errGitea == nil {
+			return repo, nil
+		}
+		compositeErr = errors.Join(compositeErr, errGitea)
 	}
 
 	repo, errGitLab = gitlabrepo.MakeGitlabRepo(uri)
