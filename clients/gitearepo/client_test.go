@@ -137,6 +137,27 @@ func TestClientBasicOperations(t *testing.T) {
 	if len(langs) != 1 || langs[0].Name != "Go" {
 		t.Errorf("ListProgrammingLanguages() = %v, want [Go]", langs)
 	}
+}
+
+func TestClientMetadataAndActions(t *testing.T) {
+	t.Parallel()
+
+	srv := newTestGiteaServer(t)
+	defer srv.Close()
+
+	client, err := CreateGiteaClient(context.Background(), srv.URL)
+	if err != nil {
+		t.Fatalf("CreateGiteaClient() error = %v", err)
+	}
+	defer client.Close()
+
+	repo, err := MakeGiteaRepo("https://codeberg.org/owner/repo")
+	if err != nil {
+		t.Fatalf("MakeGiteaRepo() error = %v", err)
+	}
+	if err := client.InitRepo(repo, clients.HeadSHA, 0); err != nil {
+		t.Fatalf("InitRepo() error = %v", err)
+	}
 
 	commits, err := client.ListCommits()
 	if err != nil || len(commits) != 1 || commits[0].SHA != "abc123" {
