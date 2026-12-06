@@ -477,10 +477,9 @@ func (c *Client) ListStatuses(ref string) ([]clients.Status, error) {
 	statuses := make([]clients.Status, 0, len(raw))
 	for _, s := range raw {
 		statuses = append(statuses, clients.Status{
-			Context:     s.Context,
-			State:       s.Status,
-			Description: s.Description,
-			TargetURL:   s.TargetURL,
+			Context:   s.Context,
+			State:     s.Status,
+			TargetURL: s.TargetURL,
 		})
 	}
 	return statuses, nil
