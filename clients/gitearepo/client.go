@@ -35,9 +35,9 @@ var (
 )
 
 type apiRepo struct {
-	Archived      bool      `json:"archived"`
-	DefaultBranch string    `json:"default_branch"`
 	CreatedAt     time.Time `json:"created_at"`
+	DefaultBranch string    `json:"default_branch"`
+	Archived      bool      `json:"archived"`
 }
 
 type apiBranch struct {
@@ -69,31 +69,31 @@ type apiCommit struct {
 }
 
 type apiIssue struct {
-	Number    int64     `json:"number"`
-	State     string    `json:"state"`
 	CreatedAt time.Time `json:"created_at"`
 	User      struct {
 		Login string `json:"login"`
 		ID    int64  `json:"id"`
 	} `json:"user"`
+	State  string `json:"state"`
+	Number int64  `json:"number"`
 }
 
 type apiRelease struct {
-	TagName    string    `json:"tag_name"`
-	Target     string    `json:"target_commitish"`
-	Draft      bool      `json:"draft"`
-	Prerelease bool      `json:"prerelease"`
-	CreatedAt  time.Time `json:"created_at"`
-	URL        string    `json:"url"`
-	Assets     []struct {
+	CreatedAt time.Time `json:"created_at"`
+	Assets    []struct {
 		Name               string `json:"name"`
 		BrowserDownloadURL string `json:"browser_download_url"`
 	} `json:"assets"`
+	TagName    string `json:"tag_name"`
+	Target     string `json:"target_commitish"`
+	URL        string `json:"url"`
+	Draft      bool   `json:"draft"`
+	Prerelease bool   `json:"prerelease"`
 }
 
 type apiUser struct {
-	ID    int64  `json:"id"`
 	Login string `json:"login"`
+	ID    int64  `json:"id"`
 }
 
 type apiStatus struct {
@@ -104,21 +104,21 @@ type apiStatus struct {
 }
 
 type apiWebhook struct {
-	ID     int64 `json:"id"`
-	Active bool  `json:"active"`
 	Config struct {
 		URL         string `json:"url"`
 		InsecureSSL string `json:"insecure_ssl"`
 	} `json:"config"`
+	ID     int64 `json:"id"`
+	Active bool  `json:"active"`
 }
 
 type apiActionRunsResponse struct {
 	WorkflowRuns []struct {
+		CreatedAt  time.Time `json:"created_at"`
 		URL        string    `json:"html_url"`
 		HeadSHA    string    `json:"head_sha"`
 		Status     string    `json:"status"`
 		Conclusion string    `json:"conclusion"`
-		CreatedAt  time.Time `json:"created_at"`
 	} `json:"workflow_runs"`
 }
 
