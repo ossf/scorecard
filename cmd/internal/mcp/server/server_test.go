@@ -153,7 +153,11 @@ func TestGetRepoScoreTool(t *testing.T) {
 func TestGetRepoScoreIncludesCatalogRisk(t *testing.T) {
 	t.Parallel()
 	fixture := fakeResult()
-	fixture.Checks = append(fixture.Checks, model.Check{Name: "Future-Check", Score: 0})
+	fixture.Checks = append(fixture.Checks,
+		model.Check{Name: "Dangerous-Workflow", Score: 10},
+		model.Check{Name: "License", Score: 0},
+		model.Check{Name: "Future-Check", Score: 0},
+	)
 	cs, done := newTestSession(t, &fakeProvider{result: fixture})
 	defer done()
 
@@ -178,6 +182,8 @@ func TestGetRepoScoreIncludesCatalogRisk(t *testing.T) {
 	want := []summary{
 		{Name: "Code-Review", Score: 10, Risk: json.RawMessage(`"High"`)},
 		{Name: "Fuzzing", Score: -1, Risk: json.RawMessage(`"Medium"`)},
+		{Name: "Dangerous-Workflow", Score: 10, Risk: json.RawMessage(`"Critical"`)},
+		{Name: "License", Score: 0, Risk: json.RawMessage(`"Low"`)},
 		{Name: "Future-Check", Score: 0},
 	}
 	if len(out.Checks) != len(want) {
