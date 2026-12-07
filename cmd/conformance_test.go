@@ -206,6 +206,71 @@ func TestRunConformanceScanFails(t *testing.T) {
 	}
 }
 
+// TestRunConformanceScanSucceeds covers a scan that completes: the command
+// succeeds and writes the results of the scan, not the failure results.
+func TestRunConformanceScanSucceeds(t *testing.T) {
+	t.Parallel()
+	release, err := catalog.Lookup("osps-baseline")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// A repository without commits ends the scan early, without findings.
+	empty := conformanceReport(&scorecard.Result{}, release, "maturity-1")
+
+	client := mockrepo.NewMockRepoClient(gomock.NewController(t))
+	client.EXPECT().InitRepo(gomock.Any(), clients.HeadSHA, 0).Return(nil)
+	client.EXPECT().ListCommits().Return([]clients.Commit{}, nil)
+	client.EXPECT().Close().Return(nil)
+	o := &options.Options{
+		Catalog:     "osps-baseline",
+		Profile:     "maturity-1",
+		Format:      options.FormatJSON,
+		Commit:      clients.HeadSHA,
+		ResultsFile: filepath.Join(t.TempDir(), "conformance.json"),
+	}
+
+	err = runConformance(context.Background(), o, "github.com/owner/repo", scorecard.WithRepoClient(client))
+	if err != nil {
+		t.Fatalf("runConformance() = %v, want nil", err)
+	}
+
+	got := readConformanceJSON(t, o.ResultsFile)
+	if len(got.Results) != len(empty.Results) {
+		t.Fatalf("got %d results, want %d", len(got.Results), len(empty.Results))
+	}
+	for i, r := range got.Results {
+		want := empty.Results[i]
+		if r.Requirement != want.Requirement || r.Result != want.Result || r.Explanation != want.Explanation {
+			t.Errorf("result %d = %s %s (%s), want %s %s (%s)",
+				i, r.Requirement, r.Result, r.Explanation, want.Requirement, want.Result, want.Explanation)
+		}
+	}
+}
+
+// TestRunConformanceScanAndWriteFail covers a scan that fails when the
+// results can't be written either: the command reports both errors.
+func TestRunConformanceScanAndWriteFail(t *testing.T) {
+	t.Parallel()
+	errDenied := errors.New("Resource not accessible by integration")
+	client := mockrepo.NewMockRepoClient(gomock.NewController(t))
+	client.EXPECT().InitRepo(gomock.Any(), clients.HeadSHA, 0).Return(errDenied)
+	o := &options.Options{
+		Catalog:     "osps-baseline",
+		Profile:     "maturity-1",
+		Format:      options.FormatJSON,
+		Commit:      clients.HeadSHA,
+		ResultsFile: filepath.Join(t.TempDir(), "missing", "conformance.json"),
+	}
+
+	err := runConformance(context.Background(), o, "github.com/owner/repo", scorecard.WithRepoClient(client))
+	if !errors.Is(err, errDenied) {
+		t.Errorf("runConformance() = %v, want it to include %v", err, errDenied)
+	}
+	if !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("runConformance() = %v, want it to include the failure to create the output file", err)
+	}
+}
+
 // conformanceJSON is the part of the conformance JSON output that the
 // tests read.
 type conformanceJSON struct {
