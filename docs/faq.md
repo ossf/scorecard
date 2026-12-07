@@ -56,7 +56,7 @@ If you disagree with an alert or don't plan to fix it, you can dismiss it on Git
 
 Dismissing an alert doesn't change your Scorecard score. For details, including how to reopen an alert, see GitHub's documentation on [dismissing code scanning alerts](https://docs.github.com/en/code-security/how-tos/manage-security-alerts/manage-code-scanning-alerts/resolve-alerts#dismissing-alerts).
 
-If one of the [maintainer annotation](../config/README.md) reasons applies, such as `test-data` or `not-applicable`, you can also annotate the check in your repository's `scorecard.yml` file. Scorecard leaves annotated checks out of its SARIF results, which GitHub uses to create code scanning alerts. An annotation applies to the whole check, not to a single alert.
+If one of the [maintainer annotation](../config/README.md) reasons applies, such as `test-data` or `not-applicable`, you can also annotate the check in your repository's `scorecard.yml`, `.scorecard.yml`, or `.github/scorecard.yml` file. Scorecard leaves annotated checks out of its SARIF results, which GitHub uses to create code scanning alerts. An annotation applies to the whole check, not to a single alert.
 
 ## Check-specific Questions
 
