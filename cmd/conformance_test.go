@@ -16,12 +16,20 @@ package cmd
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
+	"os"
+	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
+	"go.uber.org/mock/gomock"
+
+	"github.com/ossf/scorecard/v5/clients"
+	mockrepo "github.com/ossf/scorecard/v5/clients/mockclients"
 	"github.com/ossf/scorecard/v5/finding"
 	"github.com/ossf/scorecard/v5/internal/conformance"
 	"github.com/ossf/scorecard/v5/internal/conformance/catalog"
@@ -132,6 +140,183 @@ func TestConformanceReportEmptyRepository(t *testing.T) {
 		if r.Result != conformance.Unknown {
 			t.Errorf("%s = %s, want UNKNOWN", r.Requirement, r.Result)
 		}
+	}
+}
+
+// TestRunConformanceScanFails covers a scan that fails before producing
+// findings: the results are still written, each evaluated requirement is
+// UNKNOWN and gives the failure, and the command still fails.
+func TestRunConformanceScanFails(t *testing.T) {
+	t.Parallel()
+	release, err := catalog.Lookup("osps-baseline")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The failed run lists the same requirements as a scan that found
+	// nothing.
+	empty := conformanceReport(&scorecard.Result{}, release, "maturity-1")
+
+	const pinned = "0123456789abcdef0123456789abcdef01234567"
+	tests := []struct {
+		name       string
+		commit     string
+		wantCommit string
+	}{
+		{name: "HEAD is recorded as no commit", commit: clients.HeadSHA, wantCommit: ""},
+		{name: "pinned commit is recorded", commit: pinned, wantCommit: pinned},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			errDenied := errors.New("Resource not accessible by integration")
+			client := mockrepo.NewMockRepoClient(gomock.NewController(t))
+			client.EXPECT().InitRepo(gomock.Any(), tt.commit, 0).Return(errDenied)
+			o := &options.Options{
+				Catalog:     "osps-baseline",
+				Profile:     "maturity-1",
+				Format:      options.FormatJSON,
+				Commit:      tt.commit,
+				ResultsFile: filepath.Join(t.TempDir(), "conformance.json"),
+			}
+
+			err := runConformance(context.Background(), o, "github.com/owner/repo", scorecard.WithRepoClient(client))
+			if !errors.Is(err, errDenied) {
+				t.Fatalf("runConformance() = %v, want %v", err, errDenied)
+			}
+
+			got := readConformanceJSON(t, o.ResultsFile)
+			if got.Repo.Name != "github.com/owner/repo" || got.Repo.Commit != tt.wantCommit {
+				t.Errorf("repo = %+v, want github.com/owner/repo at commit %q", got.Repo, tt.wantCommit)
+			}
+			if len(got.Results) != len(empty.Results) {
+				t.Fatalf("got %d results, want %d", len(got.Results), len(empty.Results))
+			}
+			for i, r := range got.Results {
+				want := empty.Results[i].Requirement
+				if r.Requirement != want || r.Result != conformance.Unknown ||
+					!strings.Contains(r.Explanation, errDenied.Error()) {
+					t.Errorf("result %d = %s %s (%s), want %s UNKNOWN with the failure",
+						i, r.Requirement, r.Result, r.Explanation, want)
+				}
+			}
+			if !slices.Equal(got.NotEvaluated, empty.NotEvaluated) {
+				t.Errorf("notEvaluated = %v, want %v", got.NotEvaluated, empty.NotEvaluated)
+			}
+		})
+	}
+}
+
+// TestRunConformanceScanSucceeds covers a scan that completes: the command
+// succeeds and writes the results of the scan, not the failure results.
+func TestRunConformanceScanSucceeds(t *testing.T) {
+	t.Parallel()
+	release, err := catalog.Lookup("osps-baseline")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// A repository without commits ends the scan early, without findings.
+	empty := conformanceReport(&scorecard.Result{}, release, "maturity-1")
+
+	client := mockrepo.NewMockRepoClient(gomock.NewController(t))
+	client.EXPECT().InitRepo(gomock.Any(), clients.HeadSHA, 0).Return(nil)
+	client.EXPECT().ListCommits().Return([]clients.Commit{}, nil)
+	client.EXPECT().Close().Return(nil)
+	o := &options.Options{
+		Catalog:     "osps-baseline",
+		Profile:     "maturity-1",
+		Format:      options.FormatJSON,
+		Commit:      clients.HeadSHA,
+		ResultsFile: filepath.Join(t.TempDir(), "conformance.json"),
+	}
+
+	err = runConformance(context.Background(), o, "github.com/owner/repo", scorecard.WithRepoClient(client))
+	if err != nil {
+		t.Fatalf("runConformance() = %v, want nil", err)
+	}
+
+	got := readConformanceJSON(t, o.ResultsFile)
+	if len(got.Results) != len(empty.Results) {
+		t.Fatalf("got %d results, want %d", len(got.Results), len(empty.Results))
+	}
+	for i, r := range got.Results {
+		want := empty.Results[i]
+		if r.Requirement != want.Requirement || r.Result != want.Result || r.Explanation != want.Explanation {
+			t.Errorf("result %d = %s %s (%s), want %s %s (%s)",
+				i, r.Requirement, r.Result, r.Explanation, want.Requirement, want.Result, want.Explanation)
+		}
+	}
+}
+
+// TestRunConformanceScanAndWriteFail covers a scan that fails when the
+// results can't be written either: the command reports both errors.
+func TestRunConformanceScanAndWriteFail(t *testing.T) {
+	t.Parallel()
+	errDenied := errors.New("Resource not accessible by integration")
+	client := mockrepo.NewMockRepoClient(gomock.NewController(t))
+	client.EXPECT().InitRepo(gomock.Any(), clients.HeadSHA, 0).Return(errDenied)
+	o := &options.Options{
+		Catalog:     "osps-baseline",
+		Profile:     "maturity-1",
+		Format:      options.FormatJSON,
+		Commit:      clients.HeadSHA,
+		ResultsFile: filepath.Join(t.TempDir(), "missing", "conformance.json"),
+	}
+
+	err := runConformance(context.Background(), o, "github.com/owner/repo", scorecard.WithRepoClient(client))
+	if !errors.Is(err, errDenied) {
+		t.Errorf("runConformance() = %v, want it to include %v", err, errDenied)
+	}
+	if !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("runConformance() = %v, want it to include the failure to create the output file", err)
+	}
+}
+
+// conformanceJSON is the part of the conformance JSON output that the
+// tests read.
+type conformanceJSON struct {
+	Repo struct {
+		Name   string `json:"name"`
+		Commit string `json:"commit"`
+	} `json:"repo"`
+	Results      []conformance.RequirementResult `json:"results"`
+	NotEvaluated []string                        `json:"notEvaluated"`
+}
+
+func readConformanceJSON(t *testing.T, path string) conformanceJSON {
+	t.Helper()
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatalf("results were not written: %v", err)
+	}
+	var out conformanceJSON
+	if err := json.Unmarshal(data, &out); err != nil {
+		t.Fatalf("output is not JSON: %v", err)
+	}
+	return out
+}
+
+// TestFailedRunReportGemara checks that a failed run still writes a Gemara
+// Evaluation Log, whose aggregate result is Unknown.
+func TestFailedRunReportGemara(t *testing.T) {
+	t.Parallel()
+	release, err := catalog.Lookup("osps-baseline")
+	if err != nil {
+		t.Fatal(err)
+	}
+	report := failedRunReport("github.com/owner/repo", clients.HeadSHA, release, "maturity-1",
+		errors.New("Resource not accessible by integration"))
+	var b bytes.Buffer
+	if err := writeConformance(&b, options.FormatGemara, report); err != nil {
+		t.Fatalf("writeConformance() = %v", err)
+	}
+	var out struct {
+		Result string `json:"result"`
+	}
+	if err := json.Unmarshal(b.Bytes(), &out); err != nil {
+		t.Fatalf("output is not JSON: %v", err)
+	}
+	if out.Result != "Unknown" {
+		t.Errorf("result = %q, want Unknown", out.Result)
 	}
 }
 

@@ -219,6 +219,42 @@ version, the profile, and the time of the assessment.
   version, `osps-baseline`, its release version, the profile, and a
   timestamp
 
+### Requirement: Data Collection Failure
+
+When the scan fails before it produces findings, the system SHALL still
+write the conformance output. Each mapped requirement in the profile
+SHALL be `UNKNOWN`, with an explanation that includes the failure.
+Requirements outside the profile and requirements without a mapping
+SHALL be reported as they are when the scan succeeds. The command SHALL
+then exit with status 1.
+
+#### Scenario: Token lacks a permission
+
+- **GIVEN** the repository host rejects a request the scan needs
+- **WHEN** a user runs `scorecard --repo=github.com/owner/repo
+  --catalog=osps-baseline --profile=maturity-1 --format=json`
+- **THEN** the output gives each mapped `maturity-1` requirement
+  `UNKNOWN`, with an explanation that includes the failure
+- **AND** the command exits with status 1
+
+### Requirement: Commit Of A Failed Scan
+
+When the scan fails before it resolves the commit, the output SHALL
+record the commit requested with `--commit`, or no commit when none was
+requested.
+
+#### Scenario: Scan of HEAD fails
+
+- **GIVEN** the scan fails and `--commit` was not passed
+- **WHEN** the output is written
+- **THEN** it records no commit
+
+#### Scenario: Scan of a pinned commit fails
+
+- **GIVEN** the scan fails and `--commit` names a commit
+- **WHEN** the output is written
+- **THEN** it records that commit
+
 ### Requirement: OSPS-AC-03.01 Evaluation
 
 The system SHALL evaluate OSPS-AC-03.01 (direct commits to the primary
