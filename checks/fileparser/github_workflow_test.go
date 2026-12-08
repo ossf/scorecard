@@ -891,6 +891,56 @@ func Test_stepsMatch(t *testing.T) {
 			},
 			want: false,
 		},
+		{
+			name: "withNot excludes matching input",
+			args: args{
+				stepToMatch: &JobMatcherStep{
+					Uses: "release-plz/action",
+					WithNot: map[string]string{
+						"command": "release-pr",
+					},
+				},
+				step: &ghworkflow.Step{
+					Exec: &ghworkflow.ExecAction{
+						Uses: &ghworkflow.String{
+							Value: "release-plz/action@v0.5",
+						},
+						Inputs: map[string]*ghworkflow.Input{
+							"command": {
+								Name:  &ghworkflow.String{Value: "command"},
+								Value: &ghworkflow.String{Value: "release-pr"},
+							},
+						},
+					},
+				},
+			},
+			want: false,
+		},
+		{
+			name: "withNot allows non-excluded input and case-insensitive uses",
+			args: args{
+				stepToMatch: &JobMatcherStep{
+					Uses: "MarcoIeni/release-plz-action",
+					WithNot: map[string]string{
+						"command": "release-pr",
+					},
+				},
+				step: &ghworkflow.Step{
+					Exec: &ghworkflow.ExecAction{
+						Uses: &ghworkflow.String{
+							Value: "marcoieni/release-plz-action@v0.5",
+						},
+						Inputs: map[string]*ghworkflow.Input{
+							"command": {
+								Name:  &ghworkflow.String{Value: "command"},
+								Value: &ghworkflow.String{Value: "release"},
+							},
+						},
+					},
+				},
+			},
+			want: true,
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -989,6 +1039,26 @@ func TestIsPackagingWorkflow(t *testing.T) {
 			name:     "cargo publish",
 			filename: "../testdata/.github/workflows/github-workflow-packaging-cargo.yaml",
 			expected: true,
+		},
+		{
+			name:     "cargo publish via release-plz/action",
+			filename: "../testdata/.github/workflows/github-workflow-packaging-release-plz.yaml",
+			expected: true,
+		},
+		{
+			name:     "cargo publish via MarcoIeni/release-plz-action default command",
+			filename: "../testdata/.github/workflows/github-workflow-packaging-release-plz-legacy.yaml",
+			expected: true,
+		},
+		{
+			name:     "cargo publish via release-plz cli",
+			filename: "../testdata/.github/workflows/github-workflow-packaging-release-plz-cli.yaml",
+			expected: true,
+		},
+		{
+			name:     "release-plz PR-only or dry-run does not publish",
+			filename: "../testdata/.github/workflows/github-workflow-packaging-release-plz-pr-only.yaml",
+			expected: false,
 		},
 		{
 			name:     "ko publish using ko-build/setup-ko",

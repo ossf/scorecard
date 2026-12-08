@@ -336,10 +336,12 @@ type JobMatcher struct {
 
 // JobMatcherStep is a single step that needs to be matched.
 type JobMatcherStep struct {
-	// If set, the step's 'Uses' must match this field. Checks that the action name is the same.
-	Uses string
 	// If set, the step's 'With' have the keys and values that are in this field.
 	With map[string]string
+	// If set, the step's 'With' must not have any of these key-value pairs.
+	WithNot map[string]string
+	// If set, the step's 'Uses' must match this field. Checks that the action name is the same.
+	Uses string
 	// If set, the step's 'Run' must match this field. Does a regex match using this field.
 	Run string
 }
@@ -389,7 +391,7 @@ func (m *JobMatcher) matches(job *ghworkflow.Job) bool {
 		// First look for re-usable workflow calls.
 		if job.WorkflowCall != nil &&
 			job.WorkflowCall.Uses != nil &&
-			strings.HasPrefix(job.WorkflowCall.Uses.Value, stepToMatch.Uses+"@") {
+			hasActionPrefix(job.WorkflowCall.Uses.Value, stepToMatch.Uses) {
 			return true
 		}
 
@@ -407,6 +409,30 @@ func (m *JobMatcher) matches(job *ghworkflow.Job) bool {
 	return true
 }
 
+func hasActionPrefix(usesValue, actionName string) bool {
+	if actionName == "" {
+		return false
+	}
+	return strings.HasPrefix(strings.ToLower(usesValue), strings.ToLower(actionName)+"@")
+}
+
+func hasExcludedWith(step *ghworkflow.Step, excluded map[string]string) bool {
+	if len(excluded) == 0 {
+		return false
+	}
+	with := getWith(step)
+	if with == nil {
+		return false
+	}
+	for keyToExclude, valToExclude := range excluded {
+		input, ok := with[keyToExclude]
+		if ok && input != nil && input.Value != nil && strings.TrimSpace(input.Value.Value) == valToExclude {
+			return true
+		}
+	}
+	return false
+}
+
 // stepsMatch returns true if the fields on 'stepToMatch' match what's in 'step'.
 func stepsMatch(stepToMatch *JobMatcherStep, step *ghworkflow.Step) bool {
 	// Make sure 'uses' matches if present.
@@ -415,7 +441,7 @@ func stepsMatch(stepToMatch *JobMatcherStep, step *ghworkflow.Step) bool {
 		if uses == nil {
 			return false
 		}
-		if !strings.HasPrefix(uses.Value, stepToMatch.Uses+"@") {
+		if !hasActionPrefix(uses.Value, stepToMatch.Uses) {
 			return false
 		}
 	}
@@ -432,6 +458,10 @@ func stepsMatch(stepToMatch *JobMatcherStep, step *ghworkflow.Step) bool {
 				return false
 			}
 		}
+	}
+
+	if hasExcludedWith(step, stepToMatch.WithNot) {
+		return false
 	}
 
 	// Make sure 'run' matches if present.
@@ -571,6 +601,37 @@ func IsPackagingWorkflow(workflow *ghworkflow.Workflow, fp string) (JobMatchResu
 				},
 			},
 			LogText: "candidate rust publishing workflow using cargo",
+		},
+		{
+			// Rust packages via release-plz action (current org slug). https://release-plz.dev
+			// When 'command' is omitted, release-plz runs both 'release-pr' and 'release'.
+			// Exclude PR-only ('command: release-pr') and dry-run jobs.
+			Steps: []*JobMatcherStep{
+				{
+					Uses:    "release-plz/action",
+					WithNot: map[string]string{"command": "release-pr", "dry_run": "true"},
+				},
+			},
+			LogText: "candidate rust publishing workflow using release-plz",
+		},
+		{
+			// Rust packages via release-plz action (legacy repository slug). https://release-plz.dev
+			Steps: []*JobMatcherStep{
+				{
+					Uses:    "MarcoIeni/release-plz-action",
+					WithNot: map[string]string{"command": "release-pr", "dry_run": "true"},
+				},
+			},
+			LogText: "candidate rust publishing workflow using release-plz",
+		},
+		{
+			// Rust packages via release-plz CLI ('release-plz release', excluding 'release-pr').
+			Steps: []*JobMatcherStep{
+				{
+					Run: `(?:^|[\s;&|])release-plz\s+release(?:\s|$)`,
+				},
+			},
+			LogText: "candidate rust publishing workflow using release-plz cli",
 		},
 		{
 			// Ko container action (original spelling). https://github.com/ko-build/ko
