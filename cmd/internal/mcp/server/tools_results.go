@@ -74,14 +74,16 @@ const (
 // --- get_repo_score ---
 
 type getRepoScoreInput struct {
-	Repo   string `json:"repo" jsonschema:"platform/owner/repo (platform optional; github.com or gitlab.com)"`
-	Commit string `json:"commit,omitempty" jsonschema:"optional 40-char hex commit SHA to pin results"`
+	Repo               string `json:"repo" jsonschema:"platform/owner/repo (platform optional; github.com or gitlab.com)"`
+	Commit             string `json:"commit,omitempty" jsonschema:"optional 40-char hex commit SHA to pin results"`
+	IncludeRemediation bool   `json:"include_remediation,omitempty" jsonschema:"include catalog remediation"`
 }
 
 type checkSummary struct {
-	Name   string `json:"name"`
-	Reason string `json:"reason,omitempty"`
-	Score  int    `json:"score" jsonschema:"score 0-10, or -1 for inconclusive"`
+	Name        string   `json:"name"`
+	Reason      string   `json:"reason,omitempty"`
+	Remediation []string `json:"remediation,omitempty" jsonschema:"optional catalog remediation guidance"`
+	Score       int      `json:"score" jsonschema:"score 0-10, or -1 for inconclusive"`
 }
 
 type repoScoreOutput struct {
@@ -168,9 +170,13 @@ func registerResultTools(s *mcp.Server, p provider.Provider, cat *catalog.Catalo
 	mcp.AddTool(s, &mcp.Tool{
 		Name: "get_repo_score",
 		Description: "Return an OpenSSF Scorecard aggregate score and a per-check summary " +
-			"(name, score, short reason) for one repository. This is a compact summary; use " +
-			"get_check_result for a single check's full details, and explain_check for a " +
-			"check's methodology. Data comes from the OpenSSF Scorecard REST API " +
+			"(name, score, short reason) for one repository. Set include_remediation to true to " +
+			"add catalog remediation for checks scored 0-9; this eligibility rule is not a failure " +
+			"verdict, and -1 (inconclusive) is omitted. Remediation is sourced from the local " +
+			"check catalog and missing catalog entries or guidance are omitted without dropping " +
+			"the check. The default response remains compact. Use get_check_result for one check's " +
+			"full details, and explain_check for a check's methodology. Data comes from the " +
+			"OpenSSF Scorecard REST API " +
 			"(https://api.scorecard.dev).",
 		Annotations: readOnlyAnnotations("Get repository Scorecard score", true),
 		InputSchema: inputSchemaFor[getRepoScoreInput](func(s *jsonschema.Schema) {
@@ -192,7 +198,7 @@ func registerResultTools(s *mcp.Server, p provider.Provider, cat *catalog.Catalo
 		if err != nil {
 			return nil, repoScoreOutput{}, err
 		}
-		return nil, toRepoScore(res), nil
+		return nil, toRepoScore(res, cat, in.IncludeRemediation), nil
 	})
 
 	mcp.AddTool(s, &mcp.Tool{
@@ -423,10 +429,19 @@ func toCheckDetail(c model.Check, maxDetails int) checkDetail {
 	}
 }
 
-func toRepoScore(res *model.Result) repoScoreOutput {
+func toRepoScore(res *model.Result, cat *catalog.Catalog, includeRemediation bool) repoScoreOutput {
 	summaries := make([]checkSummary, 0, len(res.Checks))
 	for _, c := range res.Checks {
-		summaries = append(summaries, checkSummary{Name: c.Name, Score: c.Score, Reason: c.Reason})
+		summary := checkSummary{Name: c.Name, Score: c.Score, Reason: c.Reason}
+		// Scores 0-9 are the proposed eligibility range for attaching guidance;
+		// this does not classify them as failures. -1 remains inconclusive, and
+		// 10 is omitted from this response.
+		if includeRemediation && c.Score >= 0 && c.Score < 10 {
+			if detail, err := cat.Explain(c.Name); err == nil && len(detail.Remediation) > 0 {
+				summary.Remediation = detail.Remediation
+			}
+		}
+		summaries = append(summaries, summary)
 	}
 	return repoScoreOutput{
 		Repo:          res.Repo,

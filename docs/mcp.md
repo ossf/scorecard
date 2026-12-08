@@ -18,7 +18,7 @@ server never asserts that a repository "is secure" or "is insecure."
 
 | Tool               | Description                                                        |
 | ------------------ | ------------------------------------------------------------------ |
-| `get_repo_score`   | Aggregate score + per-check summary for a repository               |
+| `get_repo_score`   | Aggregate score + per-check summary, with optional remediation     |
 | `get_check_result` | Full result (score, reason, details) for one check on a repository |
 | `compare_repos`    | Aggregate scores across several repositories                       |
 | `list_checks`      | Catalog of Scorecard checks (offline)                              |
@@ -164,6 +164,33 @@ Asking a client "What's the OpenSSF Scorecard for golang/go?" calls
   "complete": false
 }
 ```
+
+By default, `get_repo_score` keeps this compact response and omits remediation.
+To include guidance in the same call, pass `include_remediation: true` (or
+`--tool-arg include_remediation=true` in the Inspector). For example, a
+`Code-Review` check with a score below 10 includes the matching remediation
+steps from the local check catalog. One catalog step is shown here for brevity;
+the response includes the full array:
+
+```json
+{
+  "name": "Code-Review",
+  "score": 5,
+  "reason": "...",
+  "remediation": [
+    "Follow security best practices by performing strict code reviews for every new pull request / merge request."
+  ]
+}
+```
+
+The proposed eligibility rule attaches remediation to checks scored 0–9. This
+range includes partial scores and is not a verdict that a check failed; `-1`
+remains inconclusive, and score 10 is omitted. Checks absent from the catalog
+stay in the response without remediation, and missing catalog guidance is
+omitted. The guidance comes from the local catalog, so this option adds no
+provider request. Response size can grow with the number of eligible checks and
+the length of their catalog guidance; clients can leave the option off or use
+`explain_check` for one check at a time.
 
 `commit` is the _target repository's_ resolved commit; `scorecard.commit` and
 `scorecard.version` identify the build of the Scorecard tool that produced the
