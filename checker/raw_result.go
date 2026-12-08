@@ -27,27 +27,28 @@ import (
 //
 //nolint:govet
 type RawResults struct {
-	BinaryArtifactResults       BinaryArtifactData
-	BranchProtectionResults     BranchProtectionsData
-	CIIBestPracticesResults     CIIBestPracticesData
-	CITestResults               CITestData
-	CodeReviewResults           CodeReviewData
-	ContributorsResults         ContributorsData
-	DangerousWorkflowResults    DangerousWorkflowData
-	DependencyUpdateToolResults DependencyUpdateToolData
-	FuzzingResults              FuzzingData
-	LicenseResults              LicenseData
-	SBOMResults                 SBOMData
-	MaintainedResults           MaintainedData
-	Metadata                    MetadataData
-	PackagingResults            PackagingData
-	PinningDependenciesResults  PinningDependenciesData
-	SASTResults                 SASTData
-	SecurityPolicyResults       SecurityPolicyData
-	SignedReleasesResults       SignedReleasesData
-	TokenPermissionsResults     TokenPermissionsData
-	VulnerabilitiesResults      VulnerabilitiesData
-	WebhookResults              WebhooksData
+	ContributorAbsenceFactorResults clients.ContributionStats
+	BinaryArtifactResults           BinaryArtifactData
+	BranchProtectionResults         BranchProtectionsData
+	CIIBestPracticesResults         CIIBestPracticesData
+	CITestResults                   CITestData
+	CodeReviewResults               CodeReviewData
+	ContributorsResults             ContributorsData
+	DangerousWorkflowResults        DangerousWorkflowData
+	DependencyUpdateToolResults     DependencyUpdateToolData
+	FuzzingResults                  FuzzingData
+	LicenseResults                  LicenseData
+	SBOMResults                     SBOMData
+	MaintainedResults               MaintainedData
+	Metadata                        MetadataData
+	PackagingResults                PackagingData
+	PinningDependenciesResults      PinningDependenciesData
+	SASTResults                     SASTData
+	SecurityPolicyResults           SecurityPolicyData
+	SignedReleasesResults           SignedReleasesData
+	TokenPermissionsResults         TokenPermissionsData
+	VulnerabilitiesResults          VulnerabilitiesData
+	WebhookResults                  WebhooksData
 }
 
 type MetadataData struct {

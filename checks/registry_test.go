@@ -45,30 +45,31 @@ var (
 // wantRegistry is every registered check, experimental ones included.
 // Nil request types are kept apart from empty ones.
 var wantRegistry = map[string]registeredCheck{
-	"Binary-Artifacts":       {Fn: "BinaryArtifacts", RequestTypes: commitAndFileBased},
-	"Branch-Protection":      {Fn: "BranchProtection"},
-	"CI-Tests":               {Fn: "CITests", RequestTypes: commitBased},
-	"CII-Best-Practices":     {Fn: "CIIBestPractices"},
-	"Code-Review":            {Fn: "CodeReview", RequestTypes: commitBased},
-	"Contributors":           {Fn: "Contributors"},
-	"Dangerous-Workflow":     {Fn: "DangerousWorkflow", RequestTypes: commitAndFileBased},
-	"Dependency-Update-Tool": {Fn: "DependencyUpdateTool", RequestTypes: fileBased},
-	"Fuzzing":                {Fn: "Fuzzing", RequestTypes: fileBased},
-	"License":                {Fn: "License", RequestTypes: commitAndFileBased},
-	"Maintained":             {Fn: "Maintained"},
-	"Packaging":              {Fn: "Packaging", RequestTypes: fileBased},
-	"Pinned-Dependencies":    {Fn: "PinningDependencies", RequestTypes: commitAndFileBased},
-	"SAST":                   {Fn: "SAST", RequestTypes: fileBased},
-	"SBOM":                   {Fn: "SBOM"},
-	"Security-Policy":        {Fn: "SecurityPolicy", RequestTypes: commitAndFileBased},
-	"Signed-Releases":        {Fn: "SignedReleases"},
-	"Token-Permissions":      {Fn: "TokenPermissions", RequestTypes: commitAndFileBased},
-	"Vulnerabilities":        {Fn: "Vulnerabilities", RequestTypes: commitAndFileBased},
-	"Webhooks":               {Fn: "WebHooks"},
+	"Contributor-Absence-Factor": {Fn: "ContributorAbsenceFactor"},
+	"Binary-Artifacts":           {Fn: "BinaryArtifacts", RequestTypes: commitAndFileBased},
+	"Branch-Protection":          {Fn: "BranchProtection"},
+	"CI-Tests":                   {Fn: "CITests", RequestTypes: commitBased},
+	"CII-Best-Practices":         {Fn: "CIIBestPractices"},
+	"Code-Review":                {Fn: "CodeReview", RequestTypes: commitBased},
+	"Contributors":               {Fn: "Contributors"},
+	"Dangerous-Workflow":         {Fn: "DangerousWorkflow", RequestTypes: commitAndFileBased},
+	"Dependency-Update-Tool":     {Fn: "DependencyUpdateTool", RequestTypes: fileBased},
+	"Fuzzing":                    {Fn: "Fuzzing", RequestTypes: fileBased},
+	"License":                    {Fn: "License", RequestTypes: commitAndFileBased},
+	"Maintained":                 {Fn: "Maintained"},
+	"Packaging":                  {Fn: "Packaging", RequestTypes: fileBased},
+	"Pinned-Dependencies":        {Fn: "PinningDependencies", RequestTypes: commitAndFileBased},
+	"SAST":                       {Fn: "SAST", RequestTypes: fileBased},
+	"SBOM":                       {Fn: "SBOM"},
+	"Security-Policy":            {Fn: "SecurityPolicy", RequestTypes: commitAndFileBased},
+	"Signed-Releases":            {Fn: "SignedReleases"},
+	"Token-Permissions":          {Fn: "TokenPermissions", RequestTypes: commitAndFileBased},
+	"Vulnerabilities":            {Fn: "Vulnerabilities", RequestTypes: commitAndFileBased},
+	"Webhooks":                   {Fn: "WebHooks"},
 }
 
 // experimentalChecks run only when SCORECARD_EXPERIMENTAL is set.
-var experimentalChecks = []string{"SBOM", "Webhooks"}
+var experimentalChecks = []string{"SBOM", "Webhooks", "Contributor-Absence-Factor"}
 
 // snapshot records each check's function by name, relative to this
 // package, and its request types.
@@ -180,6 +181,7 @@ func TestCheckNameConstants(t *testing.T) {
 		{evaluation.CheckCITests, checknames.CITests},
 		{CheckCodeReview, checknames.CodeReview},
 		{CheckContributors, checknames.Contributors},
+		{CheckContributorAbsenceFactor, checknames.ContributorAbsenceFactor},
 		{CheckDangerousWorkflow, checknames.DangerousWorkflow},
 		{CheckDependencyUpdateTool, checknames.DependencyUpdateTool},
 		{CheckFuzzing, checknames.Fuzzing},

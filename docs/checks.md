@@ -256,6 +256,79 @@ puppet](https://en.wikipedia.org/wiki/Sock_puppet_account)" account).
 - Make "code reviews" mandatory in your repository configuration. ([Instructions for GitHub.](https://docs.github.com/en/github/administering-a-repository/about-protected-branches#require-pull-request-reviews-before-merging))
 - Enforce the rule for administrators / code owners as well. ([Instructions for GitHub.](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-protected-branches/about-protected-branches#do-not-allow-bypassing-the-above-settings))
 
+## Contributor-Absence-Factor 
+
+Risk: `Low` (potential loss of project knowledge and maintenance capacity, no immediate security risk)
+
+This experimental check estimates a project's reliance on a small number of
+contributors, using the
+[CHAOSS Contributor Absence Factor](https://chaoss.community/?p=3944), previously
+called "Bus Factor." The metric identifies the smallest number of contributors
+responsible for at least 50% of total contributions.
+
+A lower factor means greater reliance on fewer contributors. If those people
+leave, the project may lose knowledge and capacity to maintain the code,
+review changes, or address security issues. The metric helps maintainers
+assess resilience and continuity risks; a low factor does not by itself
+indicate a security vulnerability.
+
+CHAOSS allows different contribution types, such as commits, issues, comments,
+or documentation. This check uses commit counts for a single GitHub repository.
+It covers the default branch's entire history, rather than a recent time
+period or a group of repositories. It retrieves the total number of commits
+and at most five contributors, ranked by commit count. Contributors are
+distinguished by GitHub account ID, falling back to login when the ID is
+unavailable. Email addresses and display names are not treated as account
+identities.
+
+The check adds contributor counts from largest to smallest until their sum
+reaches at least half of the total. Exactly half qualifies; for an odd total,
+the threshold rounds up. Details list only the contributors needed to reach
+that threshold, or the top five if more are needed. The reason reports the
+displayed contributors' actual share of commits, which may be less than 50%.
+
+For example, a repository with 2,475 commits needs 1,238 commits to reach the
+threshold. If its two leading contributors have 1,000 and 433 commits, their
+combined 1,433 commits exceed the threshold. Its contributor absence factor
+is therefore 2, which receives a score of 1.
+
+| Contributor absence factor | Score |
+| --- | --- |
+| 1 | 0 |
+| 2 | 1 |
+| 3 | 4 |
+| 4 | 8 |
+| 5 or greater | 10 |
+
+Unidentified contributions or a truncated contributor list can leave a range
+of possible factors. Unidentified counts are treated as one assumed person
+for the lower bound and separate people for the upper bound. Remaining ranked
+contributors are assumed to be distinct, with counts no greater than the last
+retrieved count. The check awards a score only when both bounds map to the
+same score. Otherwise it returns inconclusive (-1), even if the factor is
+known to be at least two, and explains the uncertainty in the details.
+
+Missing host support, zero total commits, an empty contributor list with a
+positive total, or a complete list accounting for less than half of the total
+also produce an inconclusive result. Invalid or contradictory counts produce
+runtime errors rather than scores. Aggregate API failures produce a check
+runtime-error result in both isolated and mixed scans. If a revision was
+resolved before collection failed, it is retained in the scan metadata;
+otherwise the revision is unknown and remote annotation reads are skipped.
+
+Note: Historical activity can include inactive contributors, and accounts do
+not necessarily correspond one-to-one to people. Bot accounts are included.
+GitHub caches contributor counts, so they can lag behind the total commit
+count; squash merges also affect attribution by combining several commits
+into one. Small or narrowly focused projects may reasonably have few
+contributors. Interpret this result alongside current maintainer availability,
+[Maintained](#maintained), and [Code-Review](#code-review).
+ 
+
+**Remediation steps**
+- Share project knowledge and maintenance responsibility. Document key procedures, involve additional contributors in code reviews, and help them take on maintenance tasks.
+- Review current contributor availability before treating a low factor as a continuity risk. Historical commit counts cannot show whether project knowledge is already shared through reviews, documentation, or other work.
+
 ## Contributors 
 
 Risk: `Low` (lower number of trusted code reviewers)

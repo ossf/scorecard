@@ -212,6 +212,21 @@ If no dangerous patterns are found, the probe returns one finding with OutcomeFa
 The probe returns one finding with OutcomeFalse if no untrusted checkouts are detected.
 
 
+## hasDistributedHistoricalContributions
+
+**Lifecycle**: experimental
+
+**Description**: Determine whether at least two contributors account for half of historical commits.
+
+**Motivation**: Concentration of historical contributions can help identify continuity risks. It does not measure current maintainer availability.
+
+**Implementation**: Uses default-branch commit totals and at most five ranked contributor aggregates. Returns lowerBound and upperBound, with zero for insufficient evidence. Also returns displayedContributors, displayedCommits, and totalCommits for the reason, and a diagnostic for incomplete evidence. The finding message lists name(count) entries until half the commits or five entries, followed by their sum and the total. Unidentified contributions are assigned to one assumed person for the lower bound and separate people for the upper bound. Ranked omitted counts are bounded by the last returned count. No recent-commit sample is used.
+
+**Outcomes**: True means the factor is at least two, possibly with bounds spanning score thresholds.
+False means the exact factor is one.
+NotAvailable means evidence is insufficient or bounds include both one and larger factors.
+
+
 ## hasFSFOrOSIApprovedLicense
 
 **Lifecycle**: stable

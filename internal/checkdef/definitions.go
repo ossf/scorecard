@@ -23,6 +23,7 @@ import (
 	"github.com/ossf/scorecard/v5/checks/raw"
 	"github.com/ossf/scorecard/v5/checks/raw/github"
 	"github.com/ossf/scorecard/v5/checks/raw/gitlab"
+	"github.com/ossf/scorecard/v5/clients"
 	"github.com/ossf/scorecard/v5/clients/githubrepo"
 	"github.com/ossf/scorecard/v5/clients/gitlabrepo"
 	"github.com/ossf/scorecard/v5/clients/localdir"
@@ -74,6 +75,15 @@ var CodeReview = define(
 	probes.CodeReview,
 	evaluation.CodeReview,
 ).supports(checker.CommitBased)
+
+// ContributorAbsenceFactor is an experimental check of historical concentration.
+var ContributorAbsenceFactor = define(
+	checknames.ContributorAbsenceFactor,
+	raw.ContributorAbsenceFactor,
+	func(r *checker.RawResults, data clients.ContributionStats) { r.ContributorAbsenceFactorResults = data },
+	probes.ContributorAbsenceFactor,
+	evaluation.ContributorAbsenceFactor,
+).experimental("Contributor-Absence-Factor")
 
 // Contributors is the Contributors check.
 var Contributors = define(
@@ -275,6 +285,7 @@ var Webhooks = define(
 
 // definitions is every check's definition.
 var definitions = []*Definition{
+	ContributorAbsenceFactor,
 	BinaryArtifacts,
 	BranchProtection,
 	CIIBestPractices,

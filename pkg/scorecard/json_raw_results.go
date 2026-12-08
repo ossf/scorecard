@@ -23,6 +23,7 @@ import (
 	"time"
 
 	"github.com/ossf/scorecard/v5/checker"
+	"github.com/ossf/scorecard/v5/clients"
 	sce "github.com/ossf/scorecard/v5/errors"
 )
 
@@ -251,6 +252,7 @@ type jsonSecurityPolicyHits struct {
 
 //nolint:govet
 type jsonRawResults struct {
+	ContributorAbsenceFactor *clients.ContributionStats `json:"contributorAbsenceFactor,omitempty"`
 	// Workflow results.
 	Workflows []jsonWorkflow `json:"workflows"`
 	// Permissions.
@@ -737,6 +739,10 @@ func (r *jsonScorecardRawResult) addBranchProtectionRawResults(bp *checker.Branc
 }
 
 func (r *jsonScorecardRawResult) fillJSONRawResults(raw *checker.RawResults) error {
+	if raw.ContributorAbsenceFactorResults.Available {
+		r.Results.ContributorAbsenceFactor = &raw.ContributorAbsenceFactorResults
+	}
+
 	// Licenses.
 	if err := r.addLicenseRawResults(&raw.LicenseResults); err != nil {
 		return sce.WithMessage(sce.ErrScorecardInternal, err.Error())

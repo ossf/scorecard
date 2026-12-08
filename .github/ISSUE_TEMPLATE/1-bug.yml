@@ -53,6 +53,7 @@ body:
         - CI-Tests
         - CII-Best-Practices
         - Code-Review
+        - Contributor-Absence-Factor
         - Contributors
         - Dangerous-Workflow
         - Dependency-Update-Tool

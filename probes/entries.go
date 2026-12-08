@@ -32,6 +32,7 @@ import (
 	"github.com/ossf/scorecard/v5/probes/hasBinaryArtifacts"
 	"github.com/ossf/scorecard/v5/probes/hasDangerousWorkflowScriptInjection"
 	"github.com/ossf/scorecard/v5/probes/hasDangerousWorkflowUntrustedCheckout"
+	"github.com/ossf/scorecard/v5/probes/hasDistributedHistoricalContributions"
 	"github.com/ossf/scorecard/v5/probes/hasFSFOrOSIApprovedLicense"
 	"github.com/ossf/scorecard/v5/probes/hasLicenseFile"
 	"github.com/ossf/scorecard/v5/probes/hasNoGitHubWorkflowPermissionUnknown"
@@ -75,6 +76,7 @@ type ProbeImpl func(*checker.RawResults) ([]finding.Finding, string, error)
 type IndependentProbeImpl func(*checker.CheckRequest) ([]finding.Finding, string, error)
 
 var (
+	ContributorAbsenceFactor = []ProbeImpl{hasDistributedHistoricalContributions.Run}
 	// All represents all the probes.
 	All []ProbeImpl
 	// SecurityPolicy is all the probes for the
@@ -189,6 +191,7 @@ func init() {
 		CITests,
 		CodeReview,
 		Contributors,
+		ContributorAbsenceFactor,
 		DangerousWorkflows,
 		DependencyToolUpdates,
 		Fuzzing,

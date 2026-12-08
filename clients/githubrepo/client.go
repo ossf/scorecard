@@ -54,24 +54,25 @@ type Client struct {
 	// as a fallback for lookups (e.g. IsReleaseImmutable) whose data may
 	// live on github.com via GitHub Connect even though scorecard itself is
 	// configured against the enterprise server.
-	dotcomClient  *github.Client
-	graphClient   *graphqlHandler
-	contributors  *contributorsHandler
-	branches      *branchesHandler
-	releases      *releasesHandler
-	workflows     *workflowsHandler
-	checkruns     *checkrunsHandler
-	statuses      *statusesHandler
-	search        *searchHandler
-	searchCommits *searchCommitsHandler
-	webhook       *webhookHandler
-	languages     *languagesHandler
-	licenses      *licensesHandler
-	git           *gitfile.Handler
-	ctx           context.Context
-	tarball       tarballHandler
-	commitDepth   int
-	gitMode       bool
+	dotcomClient      *github.Client
+	graphClient       *graphqlHandler
+	contributors      *contributorsHandler
+	branches          *branchesHandler
+	releases          *releasesHandler
+	workflows         *workflowsHandler
+	checkruns         *checkrunsHandler
+	statuses          *statusesHandler
+	search            *searchHandler
+	searchCommits     *searchCommitsHandler
+	webhook           *webhookHandler
+	languages         *languagesHandler
+	licenses          *licensesHandler
+	git               *gitfile.Handler
+	ctx               context.Context
+	tarball           tarballHandler
+	contributionStats contributionStatsHandler
+	commitDepth       int
+	gitMode           bool
 }
 
 // WithFileModeGit configures the repo client to fetch files using git.
@@ -138,6 +139,8 @@ func (client *Client) InitRepo(inputRepo clients.Repo, commitSHA string, commitD
 		// Init tarballHandler.
 		client.tarball.init(client.ctx, client.repo, commitSHA)
 	}
+
+	client.contributionStats = contributionStatsHandler{}
 
 	// Setup GraphQL.
 	client.graphClient.init(client.ctx, client.repourl, client.commitDepth)
