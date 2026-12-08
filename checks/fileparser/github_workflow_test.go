@@ -1106,3 +1106,178 @@ func TestIsPackagingWorkflow(t *testing.T) {
 		})
 	}
 }
+
+func TestIsPackagingWorkflowReleasePlzDryRun(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name     string
+		yaml     string
+		expected bool
+	}{
+		{
+			name: "action dry_run false literal still runs --dry-run",
+			yaml: `jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: release-plz/action@v0.5
+        with:
+          command: release
+          dry_run: "false"
+`,
+			expected: false,
+		},
+		{
+			name: "action dry_run 1 literal still runs --dry-run",
+			yaml: `jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: release-plz/action@v0.5
+        with:
+          command: release
+          dry_run: "1"
+`,
+			expected: false,
+		},
+		{
+			name: "legacy action dry_run false literal still runs --dry-run",
+			yaml: `jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: MarcoIeni/release-plz-action@v0.5
+        with:
+          dry_run: "false"
+`,
+			expected: false,
+		},
+		{
+			name: "action dry_run empty string publishes normally",
+			yaml: `jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: release-plz/action@v0.5
+        with:
+          dry_run: ""
+`,
+			expected: true,
+		},
+		{
+			name: "action dry_run dynamic expression still candidate publishing",
+			yaml: `jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: release-plz/action@v0.5
+        with:
+          dry_run: ${{ github.event_name == 'pull_request' && 'true' || '' }}
+`,
+			expected: true,
+		},
+		{
+			name: "cli release-plz release --dry-run does not publish",
+			yaml: `jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - run: release-plz release --dry-run
+`,
+			expected: false,
+		},
+		{
+			name: "cli release-plz release with other flags and --dry-run does not publish",
+			yaml: `jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - run: release-plz release --registry crates-io --dry-run -v
+`,
+			expected: false,
+		},
+		{
+			name: "cli release-plz release with --dry-run-like crate name still matches or --dry-run only excluded",
+			yaml: `jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - run: release-plz release -p mypkg
+`,
+			expected: true,
+		},
+		{
+			name: "cli multiline dry-run then real release-plz release still matches",
+			yaml: `jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - run: |
+          release-plz release --dry-run
+          release-plz release
+`,
+			expected: true,
+		},
+		{
+			name: "multi-step dry-run then real release-plz action still matches",
+			yaml: `jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: release-plz/action@v0.5
+        with:
+          command: release
+          dry_run: "false"
+      - uses: release-plz/action@v0.5
+        with:
+          command: release
+`,
+			expected: true,
+		},
+		{
+			name: "cli dry-run chained before real release-plz release still matches",
+			yaml: `jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - run: release-plz release --dry-run && release-plz release
+`,
+			expected: true,
+		},
+		{
+			name: "cli comment mentioning release-plz release does not publish when step only runs --dry-run",
+			yaml: `jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - run: |
+          # release-plz release
+          release-plz release --dry-run
+`,
+			expected: false,
+		},
+		{
+			name: "reusable workflow call non-release does not panic or match",
+			yaml: `jobs:
+  check:
+    uses: org/repo/.github/workflows/ci.yml@v1
+`,
+			expected: false,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			workflow, errs := ghworkflow.Parse([]byte(tt.yaml))
+			if len(errs) > 0 && workflow == nil {
+				t.Fatalf("cannot parse workflow: %v", errs)
+			}
+			_, ok := IsPackagingWorkflow(workflow, ".github/workflows/release.yml")
+			if ok != tt.expected {
+				t.Errorf("IsPackagingWorkflow() = %v, expected %v", ok, tt.expected)
+			}
+		})
+	}
+}
