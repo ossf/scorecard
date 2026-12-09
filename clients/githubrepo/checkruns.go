@@ -134,13 +134,22 @@ func (handler *checkrunsHandler) listCheckRunsForRef(ref string) ([]clients.Chec
 	msg := fmt.Sprintf("listCheckRunsForRef cache miss: %s/%s:%s", handler.repourl.owner, handler.repourl.repo, ref)
 	handler.logger.Info(msg)
 
-	checkRuns, _, err := handler.client.Checks.ListCheckRunsForRef(
-		handler.ctx, handler.repourl.owner, handler.repourl.repo, ref, &github.ListCheckRunsOptions{})
-	if err != nil {
-		return nil, sce.WithMessage(sce.ErrScorecardInternal, fmt.Sprintf("ListCheckRunsForRef: %v", err))
+	opts := &github.ListCheckRunsOptions{ListOptions: github.ListOptions{PerPage: 100}}
+	var runs []clients.CheckRun
+	for {
+		page, resp, err := handler.client.Checks.ListCheckRunsForRef(
+			handler.ctx, handler.repourl.owner, handler.repourl.repo, ref, opts)
+		if err != nil {
+			return nil, sce.WithMessage(sce.ErrScorecardInternal, fmt.Sprintf("ListCheckRunsForRef: %v", err))
+		}
+		runs = append(runs, checkRunsFrom(page)...)
+		if resp.NextPage == 0 {
+			break
+		}
+		opts.Page = resp.NextPage
 	}
-	handler.checkRunsByRef[ref] = checkRunsFrom(checkRuns)
-	return handler.checkRunsByRef[ref], nil
+	handler.checkRunsByRef[ref] = runs
+	return runs, nil
 }
 
 func parseCheckRuns(data *checkRunsGraphqlData) checkRunsByRef {
