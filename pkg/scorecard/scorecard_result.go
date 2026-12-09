@@ -269,23 +269,32 @@ func (r *Result) AsString(writer io.Writer, checkDocs docChecks.Doc, opt *AsStri
 	return nil
 }
 
-func populateRawResults(request *checker.CheckRequest, probesToRun []string, ret *Result) error {
+// populateRawResults collects the raw data the probes need. A collector that
+// fails does not stop the run. Its error is returned in failed, keyed by check
+// name, so the probes that need that data can report an error instead of
+// running on empty data. The error return is only for an unknown probe.
+func populateRawResults(request *checker.CheckRequest, probesToRun []string, ret *Result,
+) (map[string]error, error) {
+	var failed map[string]error
 	seen := map[string]bool{}
 	for _, probeName := range probesToRun {
 		p, err := proberegistration.Get(probeName)
 		if err != nil {
-			return fmt.Errorf("getting probe %q: %w", probeName, err)
+			return nil, fmt.Errorf("getting probe %q: %w", probeName, err)
 		}
 		for _, checkName := range p.RequiredRawData {
-			if !seen[checkName] {
-				err := checkdef.CollectRawData(checkName, request, &ret.RawResults)
-				if err != nil {
-					// CollectRawData returns the error text probe mode reports.
-					return fmt.Errorf("%w", err)
+			if seen[checkName] {
+				continue
+			}
+			seen[checkName] = true
+			// CollectRawData returns the error text probe mode reports.
+			if err := checkdef.CollectRawData(checkName, request, &ret.RawResults); err != nil {
+				if failed == nil {
+					failed = map[string]error{}
 				}
-				seen[checkName] = true
+				failed[checkName] = err
 			}
 		}
 	}
-	return nil
+	return failed, nil
 }

@@ -236,7 +236,7 @@ func TestPopulateRawResults_PackagingGitHub(t *testing.T) {
 				RawResults: &ret.RawResults,
 			}
 
-			if err := populateRawResults(req, []string{packagedWithAutomatedWorkflow.Probe}, &ret); err != nil {
+			if err := populateRaw(req, []string{packagedWithAutomatedWorkflow.Probe}, &ret); err != nil {
 				t.Fatalf("populateRawResults: %v", err)
 			}
 			if diff := cmp.Diff(checker.RawResults{PackagingResults: tt.want}, ret.RawResults); diff != "" {
@@ -302,7 +302,7 @@ func TestPopulateRawResults_PackagingError(t *testing.T) {
 				RawResults: &ret.RawResults,
 			}
 
-			err := populateRawResults(req, []string{packagedWithAutomatedWorkflow.Probe}, &ret)
+			err := populateRaw(req, []string{packagedWithAutomatedWorkflow.Probe}, &ret)
 			if err == nil || err.Error() != tt.wantErr {
 				t.Fatalf("error = %v, want %q", err, tt.wantErr)
 			}
