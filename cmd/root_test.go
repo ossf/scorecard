@@ -24,6 +24,7 @@ import (
 	"github.com/ossf/scorecard/v5/checker"
 	"github.com/ossf/scorecard/v5/checks"
 	"github.com/ossf/scorecard/v5/clients"
+	"github.com/ossf/scorecard/v5/finding"
 	"github.com/ossf/scorecard/v5/options"
 	"github.com/ossf/scorecard/v5/pkg/scorecard"
 )
@@ -126,6 +127,24 @@ func TestProcessRepos(t *testing.T) {
 			name: "inconclusive score",
 			result: &scorecard.Result{
 				Checks: []checker.CheckResult{{Score: checker.InconclusiveResultScore}},
+			},
+		},
+		{
+			name: "probe error finding",
+			result: &scorecard.Result{
+				Findings: []finding.Finding{
+					{Probe: "archived", Outcome: finding.OutcomeFalse},
+					{Probe: "fuzzed", Outcome: finding.OutcomeError},
+				},
+			},
+			checkFailure: true,
+		},
+		{
+			// A check's own findings do not set the exit status.
+			name: "check mode error finding",
+			result: &scorecard.Result{
+				Checks:   []checker.CheckResult{{Score: checker.MinResultScore}},
+				Findings: []finding.Finding{{Probe: "fuzzed", Outcome: finding.OutcomeError}},
 			},
 		},
 		{name: "unparseable repository", err: parseErr},

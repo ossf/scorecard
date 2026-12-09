@@ -224,7 +224,7 @@ func runEnabledProbes(request *checker.CheckRequest,
 	ret *Result,
 ) error {
 	// Add RawResults to request
-	err := populateRawResults(request, probesToRun, ret)
+	failedRawData, err := populateRawResults(request, probesToRun, ret)
 	if err != nil {
 		return err
 	}
@@ -235,6 +235,11 @@ func runEnabledProbes(request *checker.CheckRequest,
 		if err != nil {
 			return fmt.Errorf("getting probe %q: %w", probeName, err)
 		}
+		// A probe cannot run on raw data that failed to collect.
+		if err := missingRawData(probe, failedRawData); err != nil {
+			probeFindings = append(probeFindings, errorFinding(probeName, err))
+			continue
+		}
 		// Run probe
 		var findings []finding.Finding
 		if probe.IndependentImplementation != nil {
@@ -243,12 +248,37 @@ func runEnabledProbes(request *checker.CheckRequest,
 			findings, _, err = probe.Implementation(&ret.RawResults)
 		}
 		if err != nil {
-			return sce.WithMessage(sce.ErrScorecardInternal, "ending run")
+			probeFindings = append(probeFindings, errorFinding(probeName, err))
+			continue
 		}
 		probeFindings = append(probeFindings, findings...)
 	}
 	ret.Findings = probeFindings
 	return nil
+}
+
+// missingRawData returns the collection errors for the raw data probe needs.
+func missingRawData(probe proberegistration.Probe, failed map[string]error) error {
+	var errs []error
+	for _, name := range probe.RequiredRawData {
+		if err, ok := failed[name]; ok {
+			errs = append(errs, err)
+		}
+	}
+	return errors.Join(errs...)
+}
+
+// errorFinding reports a probe that could not produce a result.
+func errorFinding(probeName string, err error) finding.Finding {
+	// Collection errors already carry the internal error prefix.
+	if !errors.Is(err, sce.ErrScorecardInternal) {
+		err = sce.WithMessage(sce.ErrScorecardInternal, err.Error())
+	}
+	return finding.Finding{
+		Probe:   probeName,
+		Outcome: finding.OutcomeError,
+		Message: err.Error(),
+	}
 }
 
 type runConfig struct {
