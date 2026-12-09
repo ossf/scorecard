@@ -35,18 +35,23 @@ func TestListCheckRunsForRefRESTPagination(t *testing.T) {
 	mux.HandleFunc("/repos/owner/repo/commits/head/check-runs", func(w http.ResponseWriter, r *http.Request) {
 		requests.Add(1)
 		w.Header().Set("Content-Type", "application/json")
+		var body string
 		switch r.URL.Query().Get("page") {
 		case "", "1":
 			w.Header().Set("Link", fmt.Sprintf("<http://%s%s?page=2>; rel=\"next\"", r.Host, r.URL.Path))
-			_, _ = io.WriteString(w, `{"check_runs":[{"app":{"slug":"other"}}]}`)
+			body = `{"check_runs":[{"app":{"slug":"other"}}]}`
 		case "2":
 			if failSecondPage.Swap(false) {
 				http.Error(w, "page unavailable", http.StatusServiceUnavailable)
 				return
 			}
-			_, _ = io.WriteString(w, `{"check_runs":[{"app":{"slug":"github-advanced-security"},"status":"completed","conclusion":"success"}]}`)
+			body = `{"check_runs":[{"app":{"slug":"github-advanced-security"},"status":"completed","conclusion":"success"}]}`
 		default:
 			http.NotFound(w, r)
+			return
+		}
+		if _, err := io.WriteString(w, body); err != nil {
+			t.Errorf("write check-run fixture: %v", err)
 		}
 	})
 	server := httptest.NewServer(mux)
