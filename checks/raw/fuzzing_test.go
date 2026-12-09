@@ -814,6 +814,66 @@ func Test_checkFuzzFunc(t *testing.T) {
 			},
 			fileContent: "open Expecto.ExpectoFsCheck",
 		},
+		{
+			name:     "Python Atheris import",
+			want:     true,
+			fileName: []string{"fuzz_target.py"},
+			langs: []clients.Language{
+				{
+					Name:     clients.Python,
+					NumLines: 50,
+				},
+			},
+			fileContent: "import atheris",
+		},
+		{
+			name:     "Python Atheris from-import",
+			want:     true,
+			fileName: []string{"fuzz_target.py"},
+			langs: []clients.Language{
+				{
+					Name:     clients.Python,
+					NumLines: 50,
+				},
+			},
+			fileContent: "from atheris import FuzzedDataProvider",
+		},
+		{
+			name:     "Python non-Atheris from-import",
+			want:     false,
+			fileName: []string{"fuzz_target.py"},
+			langs: []clients.Language{
+				{
+					Name:     clients.Python,
+					NumLines: 50,
+				},
+			},
+			fileContent: "from otherpkg import atheris",
+		},
+		{
+			name:     "Python Atheris submodule from-import",
+			want:     true,
+			fileName: []string{"fuzz_target.py"},
+			langs: []clients.Language{
+				{
+					Name:     clients.Python,
+					NumLines: 50,
+				},
+			},
+			fileContent: "from atheris.import_hook import instrument_all\n",
+		},
+		{
+			name:     "Python non-Atheris prefix import",
+			want:     false,
+			fileName: []string{"fuzz_target.py"},
+			langs: []clients.Language{
+				{
+					Name:     clients.Python,
+					NumLines: 50,
+				},
+			},
+			fileContent: "import atheris_helpers\n",
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
