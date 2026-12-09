@@ -80,11 +80,6 @@ func (rt *aggregateTransport) RoundTrip(req *http.Request) (*http.Response, erro
 		if rt.empty {
 			body = `{"data":{"repository":{"defaultBranchRef":null}}}`
 		}
-	case "/repos/owner/repo/contents/scorecard.yml":
-		if req.URL.Query().Get("ref") != "revision" {
-			rt.t.Errorf("annotation revision: %s", req.URL.RawQuery)
-		}
-		body = `{"type":"file","encoding":"base64","content":"YW5ub3RhdGlvbnM6IFtdCg=="}`
 	case "/repos/owner/repo/contributors":
 		if req.URL.Query().Get("per_page") != "5" || req.URL.Query().Get("anon") != "1" || req.URL.Query().Get("page") != "" {
 			rt.t.Errorf("unexpected contributor query: %s", req.URL.RawQuery)
@@ -234,43 +229,6 @@ func TestContributionStatsEmptyAndRevision(t *testing.T) {
 	}
 	if rt.calls["/graphql"] != 1 {
 		t.Fatal("queried mismatched history scope")
-	}
-	if err := client.Close(); err != nil {
-		t.Fatal(err)
-	}
-}
-
-func TestContributionRemoteAnnotations(t *testing.T) {
-	t.Parallel()
-	rt := &aggregateTransport{t: t, calls: make(map[string]int)}
-	repoClient := CreateGithubRepoClientWithTransport(t.Context(), rt)
-	client, ok := repoClient.(*Client)
-	if !ok {
-		t.Fatal("expected GitHub client")
-	}
-	repo, err := MakeGithubRepo("owner/repo")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := client.InitRepo(repo, clients.HeadSHA, 30); err != nil {
-		t.Fatal(err)
-	}
-	reader, err := client.GetRemoteFileReader("scorecard.yml", "revision")
-	if err != nil {
-		t.Fatal(err)
-	}
-	content, err := io.ReadAll(reader)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := reader.Close(); err != nil {
-		t.Fatal(err)
-	}
-	if string(content) != "annotations: []\n" {
-		t.Fatalf("annotation: %q", content)
-	}
-	if rt.closed.Load() != 2 {
-		t.Fatalf("closed %d HTTP responses", rt.closed.Load())
 	}
 	if err := client.Close(); err != nil {
 		t.Fatal(err)

@@ -16,7 +16,6 @@ package githubrepo
 
 import (
 	"fmt"
-	"io"
 	"strings"
 	"sync"
 
@@ -93,21 +92,4 @@ func (client *Client) collectContributionStats() (clients.ContributionStats, err
 		})
 	}
 	return result, nil
-}
-
-// GetRemoteFileReader reads an annotation at the aggregate revision without a checkout.
-func (client *Client) GetRemoteFileReader(filename, revision string) (io.ReadCloser, error) {
-	file, _, _, err := client.repoClient.Repositories.GetContents(client.ctx,
-		client.repourl.owner, client.repourl.repo, filename, &github.RepositoryContentGetOptions{Ref: revision})
-	if err != nil {
-		return nil, fmt.Errorf("GitHub annotation %s: %w", filename, err)
-	}
-	if file == nil {
-		return nil, fmt.Errorf("%w: annotation is not a file", clients.ErrUnsupportedFeature)
-	}
-	content, err := file.GetContent()
-	if err != nil {
-		return nil, fmt.Errorf("decode GitHub annotation %s: %w", filename, err)
-	}
-	return io.NopCloser(strings.NewReader(content)), nil
 }

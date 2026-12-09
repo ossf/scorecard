@@ -32,10 +32,10 @@ import (
 
 type absenceScanClient struct {
 	clients.RepoClient
-	t             *testing.T
-	annotation    *absenceAnnotation
-	data          clients.ContributionStats
-	closed, mixed bool
+	annotation                                               *absenceAnnotation
+	data                                                     clients.ContributionStats
+	historyCalls, pathCalls, aggregateCalls, annotationCalls int
+	closed, mixed                                            bool
 }
 
 type absenceAnnotation struct {
@@ -48,34 +48,22 @@ func (c *absenceScanClient) InitRepo(clients.Repo, string, int) error { return n
 func (c *absenceScanClient) Close() error                             { c.closed = true; return nil }
 func (c *absenceScanClient) GetDefaultBranchName() (string, error)    { return "main", nil }
 func (c *absenceScanClient) GetContributionStats() (clients.ContributionStats, error) {
+	c.aggregateCalls++
 	return c.data, nil
 }
 
-func (c *absenceScanClient) GetRemoteFileReader(filename, revision string) (io.ReadCloser, error) {
-	if filename != "scorecard.yml" || revision != c.data.Revision {
-		c.t.Errorf("annotation %s at %s", filename, revision)
-	}
-	return c.annotation, nil
-}
-
 func (c *absenceScanClient) ListCommits() ([]clients.Commit, error) {
-	if !c.mixed {
-		c.t.Fatal("isolated scan requested commit history")
-	}
-	return []clients.Commit{{SHA: c.data.Revision}}, nil
+	c.historyCalls++
+	return []clients.Commit{{SHA: "abc123"}}, nil
 }
 
 func (c *absenceScanClient) LocalPath() (string, error) {
-	if !c.mixed {
-		c.t.Fatal("isolated scan requested checkout")
-	}
+	c.pathCalls++
 	return "/fixture", nil
 }
 
 func (c *absenceScanClient) GetFileReader(string) (io.ReadCloser, error) {
-	if !c.mixed {
-		c.t.Fatal("isolated scan requested checkout file")
-	}
+	c.annotationCalls++
 	return c.annotation, nil
 }
 
@@ -83,8 +71,8 @@ func TestAbsenceScanIntegration(t *testing.T) {
 	for _, mode := range []string{"isolated check", "isolated probe", "mixed", "zero"} {
 		t.Run(mode, func(t *testing.T) {
 			t.Setenv("SCORECARD_EXPERIMENTAL", "1")
-			client := &absenceScanClient{t: t, mixed: mode == "mixed", data: clients.ContributionStats{
-				Available: true, TotalCommits: 100, Revision: "abc123",
+			client := &absenceScanClient{mixed: mode == "mixed", data: clients.ContributionStats{
+				Available: true, TotalCommits: 100, Revision: "aggregate-revision",
 				Contributors: []clients.ContributionCount{{Identity: "account", Contributions: 100}},
 			}, annotation: &absenceAnnotation{Reader: strings.NewReader("annotations:\n- checks: [Contributor-Absence-Factor]\n  reasons:\n  - reason: test-data\n")}}
 			if mode == "zero" {
@@ -116,6 +104,7 @@ func TestAbsenceScanIntegration(t *testing.T) {
 
 func assertAbsenceScan(t *testing.T, client *absenceScanClient, result *Result, mode string) {
 	t.Helper()
+	assertAbsenceStartup(t, client, mode)
 	if !client.closed {
 		t.Fatal("client not closed")
 	}
@@ -184,7 +173,7 @@ func TestAbsenceRawOutput(t *testing.T) {
 }
 
 // failingContributionClient models a cached aggregate failure independently of
-// the revision that normal commit collection provides in mixed scans.
+// the revision that normal commit collection provides for every scan.
 type failingContributionClient struct {
 	*absenceScanClient
 	err   error
@@ -192,6 +181,7 @@ type failingContributionClient struct {
 }
 
 func (c *failingContributionClient) GetContributionStats() (clients.ContributionStats, error) {
+	c.aggregateCalls++
 	return c.stats, c.err
 }
 
@@ -202,7 +192,7 @@ func TestAbsenceScanCollectorErrors(t *testing.T) {
 				t.Setenv("SCORECARD_EXPERIMENTAL", "1")
 				client := &failingContributionClient{
 					absenceScanClient: &absenceScanClient{
-						t: t, mixed: mode == "mixed", data: clients.ContributionStats{Revision: "abc123"},
+						mixed: mode == "mixed", data: clients.ContributionStats{Revision: "abc123"},
 						annotation: &absenceAnnotation{Reader: strings.NewReader("annotations: []\n")},
 					},
 					err: fmt.Errorf("GitHub %s: %w", endpoint, errors.New("simulated API failure")),
@@ -234,6 +224,7 @@ func TestAbsenceScanCollectorErrors(t *testing.T) {
 
 func assertAbsenceCollectorError(t *testing.T, client *failingContributionClient, result *Result, scanErr error, mode string) {
 	t.Helper()
+	assertAbsenceStartup(t, client.absenceScanClient, mode)
 	if !client.closed {
 		t.Fatal("repository client not closed")
 	}
@@ -268,20 +259,30 @@ func assertAbsenceCollectorError(t *testing.T, client *failingContributionClient
 			t.Fatalf("missing collector runtime-error result: %+v", check)
 		}
 	}
-	wantRevision := client.stats.Revision
-	if client.mixed {
-		wantRevision = "abc123"
-	}
-	if wantRevision == "" {
-		wantRevision = "unknown"
-	}
-	if result.Repo.CommitSHA != wantRevision || result.RawResults.Metadata.Metadata["repository.sha1"] != wantRevision {
+	if result.Repo.CommitSHA != "abc123" || result.RawResults.Metadata.Metadata["repository.sha1"] != "abc123" {
 		t.Fatalf("revision metadata: %+v, %+v", result.Repo, result.RawResults.Metadata)
 	}
-	if client.annotation.closed != (wantRevision != "unknown") {
-		t.Fatal("incorrect annotation read or cleanup")
+	if !client.annotation.closed {
+		t.Fatal("annotation reader not closed")
 	}
 	if result.RawResults.ContributorAbsenceFactorResults.Available {
 		t.Fatal("stored incomplete aggregate evidence")
+	}
+}
+
+func assertAbsenceStartup(t *testing.T, client *absenceScanClient, mode string) {
+	t.Helper()
+	if client.historyCalls != 1 || client.pathCalls != 1 {
+		t.Fatalf("startup calls: history=%d, local path=%d", client.historyCalls, client.pathCalls)
+	}
+	if client.aggregateCalls != 1 {
+		t.Fatalf("aggregate calls=%d, want collection only", client.aggregateCalls)
+	}
+	wantAnnotations := 1
+	if mode == "isolated probe" {
+		wantAnnotations = 0
+	}
+	if client.annotationCalls != wantAnnotations {
+		t.Fatalf("annotation calls=%d, want %d", client.annotationCalls, wantAnnotations)
 	}
 }

@@ -272,21 +272,6 @@ review changes, or address security issues. The metric helps maintainers
 assess resilience and continuity risks; a low factor does not by itself
 indicate a security vulnerability.
 
-CHAOSS allows different contribution types, such as commits, issues, comments,
-or documentation. This check uses commit counts for a single GitHub repository.
-It covers the default branch's entire history, rather than a recent time
-period or a group of repositories. It retrieves the total number of commits
-and at most five contributors, ranked by commit count. Contributors are
-distinguished by GitHub account ID, falling back to login when the ID is
-unavailable. Email addresses and display names are not treated as account
-identities.
-
-The check adds contributor counts from largest to smallest until their sum
-reaches at least half of the total. Exactly half qualifies; for an odd total,
-the threshold rounds up. Details list only the contributors needed to reach
-that threshold, or the top five if more are needed. The reason reports the
-displayed contributors' actual share of commits, which may be less than 50%.
-
 For example, a repository with 2,475 commits needs 1,238 commits to reach the
 threshold. If its two leading contributors have 1,000 and 433 commits, their
 combined 1,433 commits exceed the threshold. Its contributor absence factor
@@ -300,29 +285,17 @@ is therefore 2, which receives a score of 1.
 | 4 | 8 |
 | 5 or greater | 10 |
 
-Unidentified contributions or a truncated contributor list can leave a range
-of possible factors. Unidentified counts are treated as one assumed person
-for the lower bound and separate people for the upper bound. Remaining ranked
-contributors are assumed to be distinct, with counts no greater than the last
-retrieved count. The check awards a score only when both bounds map to the
-same score. Otherwise it returns inconclusive (-1), even if the factor is
-known to be at least two, and explains the uncertainty in the details.
-
 Missing host support, zero total commits, an empty contributor list with a
 positive total, or a complete list accounting for less than half of the total
 also produce an inconclusive result. Invalid or contradictory counts produce
-runtime errors rather than scores. Aggregate API failures produce a check
-runtime-error result in both isolated and mixed scans. If a revision was
-resolved before collection failed, it is retained in the scan metadata;
-otherwise the revision is unknown and remote annotation reads are skipped.
+runtime errors rather than scores. 
 
 Note: Historical activity can include inactive contributors, and accounts do
 not necessarily correspond one-to-one to people. Bot accounts are included.
 GitHub caches contributor counts, so they can lag behind the total commit
 count; squash merges also affect attribution by combining several commits
 into one. Small or narrowly focused projects may reasonably have few
-contributors. Interpret this result alongside current maintainer availability,
-[Maintained](#maintained), and [Code-Review](#code-review).
+contributors. 
  
 
 **Remediation steps**

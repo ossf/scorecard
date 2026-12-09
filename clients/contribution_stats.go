@@ -16,8 +16,8 @@ package clients
 
 // ContributionStatsClient is an optional host capability. Counts cover the entire
 // default branch history, not a recent commit sample. Implementations cache both
-// evidence and errors for the scan so metadata lookup and collection reuse the
-// same result. An error may accompany partial evidence, including a revision.
+// evidence and errors so repeated collection during a scan reuses the same
+// result. An error may accompany partial evidence, including a revision.
 type ContributionStatsClient interface {
 	GetContributionStats() (ContributionStats, error)
 }
