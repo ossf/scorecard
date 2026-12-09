@@ -739,6 +739,7 @@ func (r *jsonScorecardRawResult) addBranchProtectionRawResults(bp *checker.Branc
 }
 
 func (r *jsonScorecardRawResult) fillJSONRawResults(raw *checker.RawResults) error {
+	// Contributor-Absence-Factor
 	if raw.ContributorAbsenceFactorResults.Available {
 		r.Results.ContributorAbsenceFactor = &raw.ContributorAbsenceFactorResults
 	}

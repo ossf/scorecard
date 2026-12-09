@@ -18,12 +18,12 @@ type CheckName = string
 
 // Redefining check names here to avoid circular imports.
 const (
-	ContributorAbsenceFactor CheckName = "Contributor-Absence-Factor"
 	BinaryArtifacts          CheckName = "Binary-Artifacts"
 	BranchProtection         CheckName = "Branch-Protection"
 	CIIBestPractices         CheckName = "CII-Best-Practices"
 	CITests                  CheckName = "CI-Tests"
 	CodeReview               CheckName = "Code-Review"
+	ContributorAbsenceFactor CheckName = "Contributor-Absence-Factor"
 	Contributors             CheckName = "Contributors"
 	DangerousWorkflow        CheckName = "Dangerous-Workflow"
 	DependencyUpdateTool     CheckName = "Dependency-Update-Tool"
@@ -42,12 +42,12 @@ const (
 )
 
 var AllValidChecks []string = []string{
-	ContributorAbsenceFactor,
 	BinaryArtifacts,
 	BranchProtection,
 	CIIBestPractices,
 	CITests,
 	CodeReview,
+	ContributorAbsenceFactor,
 	Contributors,
 	DangerousWorkflow,
 	DependencyUpdateTool,

@@ -76,7 +76,6 @@ type ProbeImpl func(*checker.RawResults) ([]finding.Finding, string, error)
 type IndependentProbeImpl func(*checker.CheckRequest) ([]finding.Finding, string, error)
 
 var (
-	ContributorAbsenceFactor = []ProbeImpl{hasDistributedHistoricalContributions.Run}
 	// All represents all the probes.
 	All []ProbeImpl
 	// SecurityPolicy is all the probes for the
@@ -102,6 +101,7 @@ var (
 		hasLicenseFile.Run,
 		hasFSFOrOSIApprovedLicense.Run,
 	}
+	ContributorAbsenceFactor = []ProbeImpl{hasDistributedHistoricalContributions.Run}
 	Contributors = []ProbeImpl{
 		contributorsFromOrgOrCompany.Run,
 	}
@@ -190,8 +190,8 @@ func init() {
 		CIIBestPractices,
 		CITests,
 		CodeReview,
-		Contributors,
 		ContributorAbsenceFactor,
+		Contributors,
 		DangerousWorkflows,
 		DependencyToolUpdates,
 		Fuzzing,

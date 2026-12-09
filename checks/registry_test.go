@@ -45,12 +45,12 @@ var (
 // wantRegistry is every registered check, experimental ones included.
 // Nil request types are kept apart from empty ones.
 var wantRegistry = map[string]registeredCheck{
-	"Contributor-Absence-Factor": {Fn: "ContributorAbsenceFactor"},
 	"Binary-Artifacts":           {Fn: "BinaryArtifacts", RequestTypes: commitAndFileBased},
 	"Branch-Protection":          {Fn: "BranchProtection"},
 	"CI-Tests":                   {Fn: "CITests", RequestTypes: commitBased},
 	"CII-Best-Practices":         {Fn: "CIIBestPractices"},
 	"Code-Review":                {Fn: "CodeReview", RequestTypes: commitBased},
+	"Contributor-Absence-Factor": {Fn: "ContributorAbsenceFactor"},
 	"Contributors":               {Fn: "Contributors"},
 	"Dangerous-Workflow":         {Fn: "DangerousWorkflow", RequestTypes: commitAndFileBased},
 	"Dependency-Update-Tool":     {Fn: "DependencyUpdateTool", RequestTypes: fileBased},
@@ -180,8 +180,8 @@ func TestCheckNameConstants(t *testing.T) {
 		{CheckCITests, checknames.CITests},
 		{evaluation.CheckCITests, checknames.CITests},
 		{CheckCodeReview, checknames.CodeReview},
-		{CheckContributors, checknames.Contributors},
 		{CheckContributorAbsenceFactor, checknames.ContributorAbsenceFactor},
+		{CheckContributors, checknames.Contributors},
 		{CheckDangerousWorkflow, checknames.DangerousWorkflow},
 		{CheckDependencyUpdateTool, checknames.DependencyUpdateTool},
 		{CheckFuzzing, checknames.Fuzzing},
