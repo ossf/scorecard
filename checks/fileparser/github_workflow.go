@@ -225,6 +225,10 @@ func JobAlwaysRunsOnWindows(job *ghworkflow.Job) (bool, error) {
 	if err != nil {
 		return false, err
 	}
+	// No OS labels (e.g. a runner group) means the OS is unknown, so don't assume Windows.
+	if len(jobOSes) == 0 {
+		return false, nil
+	}
 	for _, os := range jobOSes {
 		if !strings.HasPrefix(strings.ToLower(os), windows) {
 			return false, nil
