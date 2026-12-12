@@ -43,7 +43,10 @@ type dotnetCsprojLockedData struct {
 
 type nugetPostProcessData struct {
 	CsprojConfigs []dotnetCsprojLockedData
-	CpmConfig     properties.CentralPackageManagementConfig
+	// packageVersions holds the PackageVersion items of every Directory.*.props read so far,
+	// including files that do not enable CPM themselves.
+	packageVersions []properties.NugetPackage
+	CpmConfig       properties.CentralPackageManagementConfig
 }
 
 // PinningDependencies checks for (un)pinned dependencies.
@@ -155,13 +158,17 @@ func processDirectoryPropsFile(path string, content []byte, args ...interface{})
 		})
 		return true, nil
 	}
-	// Keep searching while CPM is not enabled: Directory.Build.props (build settings, no CPM) usually sorts
-	// before Directory.Packages.props, and stopping at it would hide central package management entirely.
-	if !cpmConfig.IsCPMEnabled {
-		return true, nil
+	// Read every Directory.*.props instead of stopping at the first one. MSBuild imports both
+	// Directory.Build.props and Directory.Packages.props, so ManagePackageVersionsCentrally can be set
+	// in one and the PackageVersion items declared in the other, and Directory.Build.props sorts first.
+	pdata.packageVersions = append(pdata.packageVersions, cpmConfig.PackageVersions...)
+	if cpmConfig.IsCPMEnabled {
+		pdata.CpmConfig.IsCPMEnabled = true
 	}
-	pdata.CpmConfig = cpmConfig
-	return false, nil
+	if pdata.CpmConfig.IsCPMEnabled {
+		pdata.CpmConfig.PackageVersions = pdata.packageVersions
+	}
+	return true, nil
 }
 
 func getUnpinnedNugetDependencies(pinningDependenciesData *checker.PinningDependenciesData) []*checker.Dependency {

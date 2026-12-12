@@ -15,6 +15,7 @@
 package raw
 
 import (
+	"fmt"
 	"io"
 	"os"
 	"path"
@@ -2894,36 +2895,140 @@ func TestPinningDependenciesData_GetDependenciesByType(t *testing.T) {
 	}
 }
 
-func TestProcessDirectoryPropsFileKeepsSearchingUntilCPMIsEnabled(t *testing.T) {
+// Directory.Build.props and Directory.Packages.props both match Directory.*.props, and
+// Directory.Build.props is listed first by the tarball handler and by filepath.Walk. These are the
+// two ways the CPM property and the PackageVersion items can be split between them.
+var directoryPropsLayouts = []struct {
+	name          string
+	buildProps    string
+	packagesProps string
+}{
+	{
+		name: "CPM enabled in Directory.Packages.props",
+		buildProps: `<Project>
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+  </PropertyGroup>
+</Project>`,
+		packagesProps: `<Project>
+  <PropertyGroup>
+    <ManagePackageVersionsCentrally>true</ManagePackageVersionsCentrally>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageVersion Include="Newtonsoft.Json" Version="%s" />
+  </ItemGroup>
+</Project>`,
+	},
+	{
+		name: "CPM enabled in Directory.Build.props",
+		buildProps: `<Project>
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <ManagePackageVersionsCentrally>true</ManagePackageVersionsCentrally>
+  </PropertyGroup>
+</Project>`,
+		packagesProps: `<Project>
+  <ItemGroup>
+    <PackageVersion Include="Newtonsoft.Json" Version="%s" />
+  </ItemGroup>
+</Project>`,
+	},
+}
+
+func TestProcessDirectoryPropsFileReadsEveryFile(t *testing.T) {
 	t.Parallel()
-	// Directory.Build.props (no CPM) is listed before Directory.Packages.props in a repository.
-	files := []struct {
-		filename         string
-		expectedContinue bool
+	for _, layout := range directoryPropsLayouts {
+		t.Run(layout.name, func(t *testing.T) {
+			t.Parallel()
+			var pdata nugetPostProcessData
+			dl := scut.TestDetailLogger{}
+			files := []struct{ name, content string }{
+				{"Directory.Build.props", layout.buildProps},
+				{"Directory.Packages.props", fmt.Sprintf(layout.packagesProps, "13.*")},
+			}
+			for _, f := range files {
+				cont, err := processDirectoryPropsFile(f.name, []byte(f.content), &pdata, dl)
+				if err != nil {
+					t.Fatalf("unexpected error on %s: %v", f.name, err)
+				}
+				if !cont {
+					t.Errorf("%s must not stop the iteration", f.name)
+				}
+			}
+			if !pdata.CpmConfig.IsCPMEnabled {
+				t.Fatalf("central package management was not detected")
+			}
+			if len(pdata.CpmConfig.PackageVersions) != 1 || pdata.CpmConfig.PackageVersions[0].Version != "13.*" {
+				t.Errorf("expected the 13.* package version, got %v", pdata.CpmConfig.PackageVersions)
+			}
+		})
+	}
+}
+
+func TestPostProcessNugetDependenciesReadsCPMAcrossDirectoryProps(t *testing.T) {
+	t.Parallel()
+	versions := []struct {
+		version     string
+		remediation string
+		wantPinned  bool
 	}{
-		{filename: "./testdata/Directory.Undeclared.packages.props", expectedContinue: true},
-		{filename: "./testdata/Directory.Pinned.packages.props", expectedContinue: false},
+		{version: "[13.0.3]", wantPinned: true},
+		{version: "13.*", wantPinned: false, remediation: "not fixes to specific versions: 13.*"},
 	}
-	var nugetPostProcessData nugetPostProcessData
-	dl := scut.TestDetailLogger{}
-	for _, f := range files {
-		content, err := os.ReadFile(f.filename)
-		if err != nil {
-			t.Fatalf("cannot read file: %v", err)
+	for _, layout := range directoryPropsLayouts {
+		for _, v := range versions {
+			t.Run(layout.name+" "+v.version, func(t *testing.T) {
+				t.Parallel()
+				files := map[string]string{
+					"Directory.Build.props":    layout.buildProps,
+					"Directory.Packages.props": fmt.Sprintf(layout.packagesProps, v.version),
+					// No RestoreLockedMode, so only central package management can pin the command.
+					"App.csproj": `<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+  </PropertyGroup>
+</Project>`,
+				}
+				listed := []string{"Directory.Build.props", "Directory.Packages.props", "App.csproj"}
+
+				ctrl := gomock.NewController(t)
+				mockRepoClient := mockrepo.NewMockRepoClient(ctrl)
+				mockRepoClient.EXPECT().ListFiles(gomock.Any()).Return(listed, nil).AnyTimes()
+				mockRepoClient.EXPECT().GetDefaultBranchName().Return("main", nil).AnyTimes()
+				mockRepoClient.EXPECT().URI().Return("github.com/ossf/scorecard").AnyTimes()
+				mockRepoClient.EXPECT().GetFileReader(gomock.Any()).AnyTimes().DoAndReturn(
+					func(name string) (io.ReadCloser, error) {
+						content, ok := files[path.Base(filepath.ToSlash(name))]
+						if !ok {
+							return nil, fmt.Errorf("unexpected file %q", name)
+						}
+						return io.NopCloser(strings.NewReader(content)), nil
+					})
+
+				pdata := checker.PinningDependenciesData{
+					Dependencies: []checker.Dependency{
+						{
+							Type:        checker.DependencyUseTypeNugetCommand,
+							Pinned:      boolAsPointer(false),
+							Remediation: &finding.Remediation{Text: "remediate"},
+						},
+					},
+				}
+				dl := scut.TestDetailLogger{}
+				req := checker.CheckRequest{RepoClient: mockRepoClient, Dlogger: &dl}
+
+				if err := postProcessNugetDependencies(&req, &pdata); err != nil {
+					t.Fatalf("unexpected error: %v", err)
+				}
+				dep := pdata.Dependencies[0]
+				if got := dep.Pinned != nil && *dep.Pinned; got != v.wantPinned {
+					t.Errorf("pinned = %t, want %t", got, v.wantPinned)
+				}
+				if v.remediation != "" && (dep.Remediation == nil || !strings.Contains(dep.Remediation.Text, v.remediation)) {
+					t.Errorf("remediation %v does not mention %q", dep.Remediation, v.remediation)
+				}
+			})
 		}
-		cont, err := processDirectoryPropsFile(f.filename, content, &nugetPostProcessData, dl)
-		if err != nil {
-			t.Fatalf("unexpected error: %v", err)
-		}
-		if cont != f.expectedContinue {
-			t.Errorf("%s: expected continue=%t, got %t", f.filename, f.expectedContinue, cont)
-		}
-	}
-	if !nugetPostProcessData.CpmConfig.IsCPMEnabled {
-		t.Fatalf("expected central package management to be detected from the second file")
-	}
-	if len(nugetPostProcessData.CpmConfig.PackageVersions) != 1 || !nugetPostProcessData.CpmConfig.PackageVersions[0].IsFixed {
-		t.Errorf("expected one pinned package version, got %v", nugetPostProcessData.CpmConfig.PackageVersions)
 	}
 }
 
