@@ -2895,9 +2895,6 @@ func TestPinningDependenciesData_GetDependenciesByType(t *testing.T) {
 	}
 }
 
-// Directory.Build.props and Directory.Packages.props both match Directory.*.props, and
-// Directory.Build.props is listed first by the tarball handler and by filepath.Walk. These are the
-// two ways the CPM property and the PackageVersion items can be split between them.
 var directoryPropsLayouts = []struct {
 	name          string
 	buildProps    string
@@ -2982,7 +2979,6 @@ func TestPostProcessNugetDependenciesReadsCPMAcrossDirectoryProps(t *testing.T) 
 				files := map[string]string{
 					"Directory.Build.props":    layout.buildProps,
 					"Directory.Packages.props": fmt.Sprintf(layout.packagesProps, v.version),
-					// No RestoreLockedMode, so only central package management can pin the command.
 					"App.csproj": `<Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <TargetFramework>net8.0</TargetFramework>

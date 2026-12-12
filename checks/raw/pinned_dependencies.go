@@ -42,9 +42,7 @@ type dotnetCsprojLockedData struct {
 }
 
 type nugetPostProcessData struct {
-	CsprojConfigs []dotnetCsprojLockedData
-	// packageVersions holds the PackageVersion items of every Directory.*.props read so far,
-	// including files that do not enable CPM themselves.
+	CsprojConfigs   []dotnetCsprojLockedData
 	packageVersions []properties.NugetPackage
 	CpmConfig       properties.CentralPackageManagementConfig
 }
@@ -158,9 +156,6 @@ func processDirectoryPropsFile(path string, content []byte, args ...interface{})
 		})
 		return true, nil
 	}
-	// Read every Directory.*.props instead of stopping at the first one. MSBuild imports both
-	// Directory.Build.props and Directory.Packages.props, so ManagePackageVersionsCentrally can be set
-	// in one and the PackageVersion items declared in the other, and Directory.Build.props sorts first.
 	pdata.packageVersions = append(pdata.packageVersions, cpmConfig.PackageVersions...)
 	if cpmConfig.IsCPMEnabled {
 		pdata.CpmConfig.IsCPMEnabled = true
