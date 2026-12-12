@@ -63,15 +63,10 @@ func GetCentralPackageManagementConfig(path string, content []byte) (CentralPack
 		return CentralPackageManagementConfig{}, errInvalidPropsFile
 	}
 
-	cpmConfig := CentralPackageManagementConfig{
-		IsCPMEnabled: isCentralPackageManagementEnabled(&project),
-	}
-
-	if cpmConfig.IsCPMEnabled {
-		cpmConfig.PackageVersions = extractNugetPackages(&project)
-	}
-
-	return cpmConfig, nil
+	return CentralPackageManagementConfig{
+		IsCPMEnabled:    isCentralPackageManagementEnabled(&project),
+		PackageVersions: extractNugetPackages(&project),
+	}, nil
 }
 
 func isCentralPackageManagementEnabled(project *DirectoryPropsProject) bool {
