@@ -250,7 +250,9 @@ func Test_setup_HTTP_failure_is_not_an_empty_repo(t *testing.T) {
 			t.Parallel()
 			ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 				w.WriteHeader(status)
-				_, _ = w.Write([]byte(`{"message":"archive unavailable"}`))
+				if _, err := w.Write([]byte(`{"message":"archive unavailable"}`)); err != nil {
+					t.Errorf("write response: %v", err)
+				}
 			}))
 			t.Cleanup(ts.Close)
 

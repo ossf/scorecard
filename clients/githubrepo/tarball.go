@@ -41,9 +41,10 @@ const (
 )
 
 var (
-	errTarballNotFound  = errors.New("tarball not found")
-	errTarballCorrupted = errors.New("corrupted tarball")
-	errZipSlip          = errors.New("ZipSlip path detected")
+	errTarballNotFound   = errors.New("tarball not found")
+	errTarballCorrupted  = errors.New("corrupted tarball")
+	errTarballHTTPStatus = errors.New("unexpected tarball HTTP status")
+	errZipSlip           = errors.New("ZipSlip path detected")
 )
 
 func extractAndValidateArchivePath(path, dest string) (string, error) {
@@ -141,7 +142,7 @@ func (handler *tarballHandler) getTarball() error {
 		return fmt.Errorf("%w: %s", errTarballNotFound, url)
 	}
 	if resp.StatusCode != http.StatusOK {
-		return fmt.Errorf("unexpected tarball HTTP status %d: %s", resp.StatusCode, url)
+		return fmt.Errorf("%w %d: %s", errTarballHTTPStatus, resp.StatusCode, url)
 	}
 
 	// Create a temp file. This automatically appends a random number to the name.
