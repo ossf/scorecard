@@ -135,10 +135,13 @@ func (handler *tarballHandler) getTarball() error {
 	}
 	defer resp.Body.Close()
 
-	// Handle 400/404 errors
-	switch resp.StatusCode {
-	case http.StatusNotFound, http.StatusBadRequest:
+	// A failed HTTP response is not a repository archive. Keep the existing
+	// missing-tarball behavior for 400/404, but propagate other statuses.
+	if resp.StatusCode == http.StatusNotFound || resp.StatusCode == http.StatusBadRequest {
 		return fmt.Errorf("%w: %s", errTarballNotFound, url)
+	}
+	if resp.StatusCode != http.StatusOK {
+		return fmt.Errorf("unexpected tarball HTTP status %d: %s", resp.StatusCode, url)
 	}
 
 	// Create a temp file. This automatically appends a random number to the name.
