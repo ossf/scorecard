@@ -30,7 +30,7 @@ type Repo struct {
 }
 
 // Parses input string into repoURL struct.
-// Accepts "owner/repo" or "github.com/owner/repo".
+// Accepts "owner/repo" or "github.com/owner/repo", optionally with a ".git" suffix.
 func (r *Repo) parse(input string) error {
 	var t string
 
@@ -68,7 +68,8 @@ func (r *Repo) parse(input string) error {
 		return sce.WithMessage(sce.ErrInvalidURL, fmt.Sprintf("%v. Expected full repository url", input))
 	}
 
-	r.host, r.owner, r.repo = u.Host, split[0], split[1]
+	r.host, r.owner = u.Host, split[0]
+	r.repo = strings.TrimSuffix(split[1], ".git")
 	return nil
 }
 
