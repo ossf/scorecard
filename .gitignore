@@ -1,0 +1,55 @@
+# binary.
+scorecard
+!pkg/scorecard
+scorecard.docker
+scorecard.releaser
+gitblobcache
+
+# Binaries for programs and plugins.
+*.exe
+*.exe~
+*.dll
+*.so
+*.dylib
+
+# Test binary, built with `go test -c`.
+*.test
+results.json
+*.json
+
+# Output of the go coverage tool, specifically when used with LiteIDE.
+*.coverprofile*
+**/unit-coverage.out
+e2e-coverage.out
+
+
+# IDE directories.
+.vscode/
+*.iml
+.idea
+.history
+
+# tools
+bin
+obj
+
+cache
+output
+gitfolder.*
+githubrepo.tar.gz
+
+# goreleaser
+dist/*
+
+# scdiff, ensure the files detailed in RELEASE.md aren't committed
+repos.txt
+oldRelease.json
+newRelease.json
+
+# Ignore golang's vendored files
+/vendor/
+/tools/vendor/
+
+# AI tooling instructions (the root AGENTS.md is shared and tracked)
+AGENTS.md
+!/AGENTS.md
