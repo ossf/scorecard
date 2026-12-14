@@ -65,18 +65,13 @@ func PinningDependencies(c *checker.CheckRequest) (checker.PinningDependenciesDa
 		return checker.PinningDependenciesData{}, err
 	}
 
-	// Script downloads.
-	if err := collectShellScriptInsecureDownloads(c, &results); err != nil {
+	// Script and Makefile downloads.
+	if err := collectShellAndMakefileInsecureDownloads(c, &results); err != nil {
 		return checker.PinningDependenciesData{}, err
 	}
 
 	// Action script downloads.
 	if err := collectGitHubWorkflowScriptInsecureDownloads(c, &results); err != nil {
-		return checker.PinningDependenciesData{}, err
-	}
-
-	// Makefile recipe downloads.
-	if err := collectMakefileInsecureDownloads(c, &results); err != nil {
 		return checker.PinningDependenciesData{}, err
 	}
 
@@ -289,11 +284,21 @@ func dataAsPinnedDependenciesPointer(data interface{}) *checker.PinningDependenc
 	return pdata
 }
 
-func collectShellScriptInsecureDownloads(c *checker.CheckRequest, r *checker.PinningDependenciesData) error {
+func collectShellAndMakefileInsecureDownloads(c *checker.CheckRequest, r *checker.PinningDependenciesData) error {
 	return fileparser.OnMatchingFileContentDo(c.RepoClient, fileparser.PathMatcher{
 		Pattern:       "*",
 		CaseSensitive: false,
-	}, validateShellScriptIsFreeOfInsecureDownloads, r)
+	}, func(pathfn string, content []byte, args ...interface{}) (bool, error) {
+		contShell, err := validateShellScriptIsFreeOfInsecureDownloads(pathfn, content, args...)
+		if err != nil {
+			return false, err
+		}
+		contMake, err := validateMakefileInsecureDownloads(pathfn, content, args...)
+		if err != nil {
+			return false, err
+		}
+		return contShell && contMake, nil
+	}, r)
 }
 
 var validateShellScriptIsFreeOfInsecureDownloads fileparser.DoWhileTrueOnFileContent = func(
@@ -321,22 +326,15 @@ var validateShellScriptIsFreeOfInsecureDownloads fileparser.DoWhileTrueOnFileCon
 	return true, nil
 }
 
-func collectMakefileInsecureDownloads(c *checker.CheckRequest, r *checker.PinningDependenciesData) error {
-	return fileparser.OnMatchingFileContentDo(c.RepoClient, fileparser.PathMatcher{
-		Pattern:       "*",
-		CaseSensitive: false,
-	}, validateMakefileInsecureDownloads, r)
-}
-
 func isMakefile(pathfn string) bool {
 	base := strings.ToLower(path.Base(pathfn))
 	return base == "makefile" || base == "gnumakefile" || strings.HasSuffix(base, ".mk")
 }
 
 type makefileRecipe struct {
+	command   string
 	startLine uint
 	endLine   uint
-	command   string
 }
 
 func isMakefileRuleHeader(line string) bool {
