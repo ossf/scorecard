@@ -648,6 +648,17 @@ If a [SLSA provenance file](https://slsa.dev/spec/v0.1/index) is found in the as
 This check looks for the 30 most recent releases associated with an artifact. It ignores the source code-only releases that are created automatically by GitHub.
 
 Note: The check does not verify the signatures.
+
+Note: The check only looks at GitHub release assets. Signatures and provenance
+published to a package registry, such as
+[npm provenance](https://docs.npmjs.com/generating-provenance-statements) or
+[PyPI attestations](https://docs.pypi.org/attestations/) created through
+[Trusted Publishing](https://docs.pypi.org/trusted-publishers/), are not detected.
+A project that publishes them can still get a low score, or `-1` if it has no
+GitHub releases with assets. If your project already does this, you can say so
+with a `not-supported`
+[maintainer annotation](https://github.com/ossf/scorecard/blob/main/config/README.md)
+instead of adding release-asset signatures only for this check.
  
 
 **Remediation steps**
