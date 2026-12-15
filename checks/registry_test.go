@@ -180,7 +180,7 @@ func TestCheckNameConstants(t *testing.T) {
 		{CheckCITests, checknames.CITests},
 		{evaluation.CheckCITests, checknames.CITests},
 		{CheckCodeReview, checknames.CodeReview},
-		{CheckContributorAbsenceFactor, checknames.ContributorAbsenceFactor},
+		{CheckContributorAbsenceFactor, checknames.ContributorAbsence},
 		{CheckContributors, checknames.Contributors},
 		{CheckDangerousWorkflow, checknames.DangerousWorkflow},
 		{CheckDependencyUpdateTool, checknames.DependencyUpdateTool},

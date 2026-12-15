@@ -288,14 +288,14 @@ is therefore 2, which receives a score of 1.
 Missing host support, zero total commits, an empty contributor list with a
 positive total, or a complete list accounting for less than half of the total
 also produce an inconclusive result. Invalid or contradictory counts produce
-runtime errors rather than scores. 
+runtime errors rather than scores.
 
 Note: Historical activity can include inactive contributors, and accounts do
 not necessarily correspond one-to-one to people. Bot accounts are included.
 GitHub caches contributor counts, so they can lag behind the total commit
 count; squash merges also affect attribution by combining several commits
 into one. Small or narrowly focused projects may reasonably have few
-contributors. 
+contributors.
  
 
 **Remediation steps**

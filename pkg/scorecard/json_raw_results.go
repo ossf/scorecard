@@ -252,7 +252,6 @@ type jsonSecurityPolicyHits struct {
 
 //nolint:govet
 type jsonRawResults struct {
-	ContributorAbsenceFactor *clients.ContributionStats `json:"contributorAbsenceFactor,omitempty"`
 	// Workflow results.
 	Workflows []jsonWorkflow `json:"workflows"`
 	// Permissions.
@@ -279,6 +278,8 @@ type jsonRawResults struct {
 	// However, it's harder to get statistics using commit list, so we have a dedicated
 	// structure for it.
 	Contributors jsonContributors `json:"Contributors"`
+	// Historical contribution aggregates, present when the host provides them.
+	ContributorAbsenceFactor *clients.ContributionStats `json:"contributorAbsenceFactor,omitempty"`
 	// Commits.
 	DefaultBranchChangesets []jsonDefaultBranchChangeset `json:"defaultBranchChangesets"`
 	// Archived status of the repo.
@@ -740,8 +741,8 @@ func (r *jsonScorecardRawResult) addBranchProtectionRawResults(bp *checker.Branc
 
 func (r *jsonScorecardRawResult) fillJSONRawResults(raw *checker.RawResults) error {
 	// Contributor-Absence-Factor
-	if raw.ContributorAbsenceFactorResults.Available {
-		r.Results.ContributorAbsenceFactor = &raw.ContributorAbsenceFactorResults
+	if raw.ContributorAbsenceResults.Available {
+		r.Results.ContributorAbsenceFactor = &raw.ContributorAbsenceResults
 	}
 
 	// Licenses.

@@ -78,9 +78,9 @@ var CodeReview = define(
 
 // ContributorAbsenceFactor is an experimental check of historical concentration.
 var ContributorAbsenceFactor = define(
-	checknames.ContributorAbsenceFactor,
+	checknames.ContributorAbsence,
 	raw.ContributorAbsenceFactor,
-	func(r *checker.RawResults, data clients.ContributionStats) { r.ContributorAbsenceFactorResults = data },
+	func(r *checker.RawResults, data clients.ContributionStats) { r.ContributorAbsenceResults = data },
 	probes.ContributorAbsenceFactor,
 	evaluation.ContributorAbsenceFactor,
 ).experimental("Contributor-Absence-Factor")
@@ -285,12 +285,12 @@ var Webhooks = define(
 
 // definitions is every check's definition.
 var definitions = []*Definition{
-	ContributorAbsenceFactor,
 	BinaryArtifacts,
 	BranchProtection,
 	CIIBestPractices,
 	CITests,
 	CodeReview,
+	ContributorAbsenceFactor,
 	Contributors,
 	DangerousWorkflow,
 	DependencyUpdateTool,

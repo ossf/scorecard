@@ -132,9 +132,10 @@ func TestAbsenceOutput(t *testing.T) {
 		level                                             checker.DetailType
 		lower, upper, contributors, commits, total, score int
 	}{
-		{"fractional percentage", "2 contributors are responsible for 79.21 % of commits", "alice(50), bob(30) make up 80 of 101 commits.", checker.DetailWarn, 2, 2, 2, 80, 101, 1},
-		{"five below half", "5 contributors are responsible for 40 % of commits", "a(80), b(80), c(80), d(80), e(80) make up 400 of 1000 commits.", checker.DetailInfo, 7, 105, 5, 400, 1000, 10},
-		{"inconclusive bounds", "2 contributors are responsible for 50 % of commits", "unidentified person (assumed)(30), alice(20) make up 50 of 100 commits.", checker.DetailWarn, 2, 3, 2, 50, 100, -1},
+		{"single contributor", "1 contributor is responsible for 60% of commits", "alice(60) make up 60 of 100 commits.", checker.DetailWarn, 1, 1, 1, 60, 100, 0},
+		{"fractional percentage", "2 contributors are responsible for 79.21% of commits", "alice(50), bob(30) make up 80 of 101 commits.", checker.DetailWarn, 2, 2, 2, 80, 101, 1},
+		{"five below half", "5 contributors are responsible for 40% of commits", "a(80), b(80), c(80), d(80), e(80) make up 400 of 1000 commits.", checker.DetailInfo, 7, 105, 5, 400, 1000, 10},
+		{"inconclusive bounds", "2 contributors are responsible for 50% of commits", "unidentified person (assumed)(30), alice(20) make up 50 of 100 commits.", checker.DetailWarn, 2, 3, 2, 50, 100, -1},
 		{"empty repository", "No historical commits are available.", "No historical commits are available.", checker.DetailWarn, 0, 0, 0, 0, 0, -1},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
@@ -142,6 +143,8 @@ func TestAbsenceOutput(t *testing.T) {
 			outcome := finding.OutcomeTrue
 			if tt.lower == 0 {
 				outcome = finding.OutcomeNotAvailable
+			} else if tt.lower == 1 && tt.upper == 1 {
+				outcome = finding.OutcomeFalse
 			}
 			f := absenceFinding(tt.lower, tt.upper, outcome)
 			f.Message = tt.detail

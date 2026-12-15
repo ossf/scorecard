@@ -72,7 +72,10 @@ func ContributorAbsenceFactor(name string, findings []finding.Finding, dl checke
 	if total > 0 {
 		percentage := strconv.FormatFloat(float64(commits)/float64(total)*100, 'f', 2, 64)
 		percentage = strings.TrimRight(strings.TrimRight(percentage, "0"), ".")
-		reason = fmt.Sprintf("%d contributors are responsible for %s %% of commits", contributors, percentage)
+		reason = fmt.Sprintf("%d contributors are responsible for %s%% of commits", contributors, percentage)
+		if contributors == 1 {
+			reason = fmt.Sprintf("1 contributor is responsible for %s%% of commits", percentage)
+		}
 	}
 	if score == checker.InconclusiveResultScore {
 		diagnostic := f.Values[hasDistributedHistoricalContributions.DiagnosticKey]

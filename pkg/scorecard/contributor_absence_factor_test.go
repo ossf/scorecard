@@ -143,7 +143,7 @@ func assertAbsenceScan(t *testing.T, client *absenceScanClient, result *Result, 
 func TestAbsenceRawOutput(t *testing.T) {
 	t.Parallel()
 	var output jsonScorecardRawResult
-	data := checker.RawResults{ContributorAbsenceFactorResults: clients.ContributionStats{
+	data := checker.RawResults{ContributorAbsenceResults: clients.ContributionStats{
 		Available: true, TotalCommits: 101, Revision: "commit", Truncated: true,
 		Contributors: []clients.ContributionCount{{Name: "person", Identity: "id:42", Contributions: 20}},
 	}}
@@ -265,7 +265,7 @@ func assertAbsenceCollectorError(t *testing.T, client *failingContributionClient
 	if !client.annotation.closed {
 		t.Fatal("annotation reader not closed")
 	}
-	if result.RawResults.ContributorAbsenceFactorResults.Available {
+	if result.RawResults.ContributorAbsenceResults.Available {
 		t.Fatal("stored incomplete aggregate evidence")
 	}
 }

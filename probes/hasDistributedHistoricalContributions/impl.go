@@ -46,7 +46,7 @@ const (
 )
 
 func init() {
-	probes.MustRegister(Probe, Run, []checknames.CheckName{checknames.ContributorAbsenceFactor})
+	probes.MustRegister(Probe, Run, []checknames.CheckName{checknames.ContributorAbsence})
 }
 
 // Run determines whether at least two people are needed to account for half of
@@ -55,7 +55,7 @@ func Run(raw *checker.RawResults) ([]finding.Finding, string, error) {
 	if raw == nil {
 		return nil, Probe, fmt.Errorf("%w: raw", uerror.ErrNil)
 	}
-	data := raw.ContributorAbsenceFactorResults
+	data := raw.ContributorAbsenceResults
 	if err := validate(data); err != nil {
 		return nil, Probe, err
 	}

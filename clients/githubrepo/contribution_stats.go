@@ -35,10 +35,10 @@ type contributionStatsHandler struct {
 
 // GetContributionStats collects and caches default-branch aggregates for this scan.
 func (client *Client) GetContributionStats() (clients.ContributionStats, error) {
-	client.contributionStats.once.Do(func() {
-		client.contributionStats.data, client.contributionStats.err = client.collectContributionStats()
+	client.contribStats.once.Do(func() {
+		client.contribStats.data, client.contribStats.err = client.collectContributionStats()
 	})
-	return client.contributionStats.data, client.contributionStats.err
+	return client.contribStats.data, client.contribStats.err
 }
 
 func (client *Client) collectContributionStats() (clients.ContributionStats, error) {

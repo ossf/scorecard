@@ -110,7 +110,7 @@ func TestInvalidAggregates(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-			_, _, err := Run(&checker.RawResults{ContributorAbsenceFactorResults: data})
+			_, _, err := Run(&checker.RawResults{ContributorAbsenceResults: data})
 			if err == nil {
 				t.Fatal("accepted invalid aggregate")
 			}
@@ -129,7 +129,7 @@ func TestProbeOutcomes(t *testing.T) {
 		{finding.OutcomeNotAvailable, aggregate(0, false)},
 		{finding.OutcomeNotAvailable, aggregate(100, false, 15, 15, 10, 10)},
 	} {
-		findings, _, err := Run(&checker.RawResults{ContributorAbsenceFactorResults: tt.data})
+		findings, _, err := Run(&checker.RawResults{ContributorAbsenceResults: tt.data})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -158,7 +158,7 @@ func TestDisplayedContributors(t *testing.T) {
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			findings, _, err := Run(&checker.RawResults{ContributorAbsenceFactorResults: tt.data})
+			findings, _, err := Run(&checker.RawResults{ContributorAbsenceResults: tt.data})
 			if err != nil {
 				t.Fatal(err)
 			}
