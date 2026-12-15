@@ -30,7 +30,7 @@ type Repo struct {
 }
 
 // Parses input string into repoURL struct.
-// Accepts "owner/repo" or "github.com/owner/repo".
+// Accepts "owner/repo" or "github.com/owner/repo", with an optional trailing ".git".
 func (r *Repo) parse(input string) error {
 	var t string
 
@@ -68,7 +68,8 @@ func (r *Repo) parse(input string) error {
 		return sce.WithMessage(sce.ErrInvalidURL, fmt.Sprintf("%v. Expected full repository url", input))
 	}
 
-	r.host, r.owner, r.repo = u.Host, split[0], split[1]
+	// Clone URLs copied from GitHub end in ".git", which isn't part of the repository name.
+	r.host, r.owner, r.repo = u.Host, split[0], strings.TrimSuffix(split[1], ".git")
 	return nil
 }
 

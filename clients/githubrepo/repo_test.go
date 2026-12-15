@@ -49,6 +49,26 @@ func TestRepoURL_IsValid(t *testing.T) {
 			wantErr:  false,
 		},
 		{
+			name: "Valid http clone address with .git suffix",
+			expected: Repo{
+				host:  "github.com",
+				owner: "foo",
+				repo:  "kubeflow",
+			},
+			inputURL: "https://github.com/foo/kubeflow.git",
+			wantErr:  false,
+		},
+		{
+			name: "Valid short address with .git suffix",
+			expected: Repo{
+				host:  "github.com",
+				owner: "foo",
+				repo:  "kubeflow",
+			},
+			inputURL: "foo/kubeflow.git",
+			wantErr:  false,
+		},
+		{
 			name: "Non GitHub repository",
 			expected: Repo{
 				host:  "gitlab.com",
