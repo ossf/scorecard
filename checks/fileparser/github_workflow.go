@@ -611,6 +611,51 @@ func IsPackagingWorkflow(workflow *ghworkflow.Workflow, fp string) (JobMatchResu
 			},
 			LogText: "candidate publishing workflow using elixir",
 		},
+		{
+			// OCI artifacts pushed with crane.
+			Steps: []*JobMatcherStep{
+				{
+					Run: `\bcrane\s+(?:copy|cp|push)\b`,
+				},
+			},
+			LogText: "candidate publishing workflow using crane",
+		},
+		{
+			// OCI artifacts pushed with oras.
+			Steps: []*JobMatcherStep{
+				{
+					Run: `\boras\s+push\b`,
+				},
+			},
+			LogText: "candidate publishing workflow using oras",
+		},
+		{
+			// VS Code extensions published with vsce, including through npx.
+			Steps: []*JobMatcherStep{
+				{
+					Run: `\bvsce\s+publish\b`,
+				},
+			},
+			LogText: "candidate publishing workflow using vsce",
+		},
+		{
+			// Open VSX extensions published with ovsx, including through npx.
+			Steps: []*JobMatcherStep{
+				{
+					Run: `\bovsx\s+publish\b`,
+				},
+			},
+			LogText: "candidate publishing workflow using ovsx",
+		},
+		{
+			// Helm charts pushed to an OCI registry.
+			Steps: []*JobMatcherStep{
+				{
+					Run: `\bhelm\s+push\b`,
+				},
+			},
+			LogText: "candidate publishing workflow using helm",
+		},
 	}
 
 	return AnyJobsMatch(workflow, jobMatchers, fp, "not a publishing workflow")

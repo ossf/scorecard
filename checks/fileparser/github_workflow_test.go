@@ -1015,6 +1015,36 @@ func TestIsPackagingWorkflow(t *testing.T) {
 			filename: "../testdata/.github/workflows/github-workflow-packaging-elixir.yaml",
 			expected: true,
 		},
+		{
+			name:     "crane publish",
+			filename: "../testdata/.github/workflows/github-workflow-packaging-crane.yaml",
+			expected: true,
+		},
+		{
+			name:     "oras publish",
+			filename: "../testdata/.github/workflows/github-workflow-packaging-oras.yaml",
+			expected: true,
+		},
+		{
+			name:     "vsce publish",
+			filename: "../testdata/.github/workflows/github-workflow-packaging-vsce.yaml",
+			expected: true,
+		},
+		{
+			name:     "ovsx publish",
+			filename: "../testdata/.github/workflows/github-workflow-packaging-ovsx.yaml",
+			expected: true,
+		},
+		{
+			name:     "helm push",
+			filename: "../testdata/.github/workflows/github-workflow-packaging-helm.yaml",
+			expected: true,
+		},
+		{
+			name:     "read-only and local package commands",
+			filename: "../testdata/.github/workflows/github-workflow-packaging-read-only.yaml",
+			expected: false,
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
