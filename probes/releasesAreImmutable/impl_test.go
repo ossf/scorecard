@@ -179,7 +179,7 @@ func Test_Run(t *testing.T) {
 			},
 		},
 		{
-			name: "Release with no assets is skipped.",
+			name: "Immutable release with no assets is not skipped.",
 			raw: &checker.RawResults{
 				SignedReleasesResults: checker.SignedReleasesData{
 					Releases: []clients.Release{
@@ -192,6 +192,20 @@ func Test_Run(t *testing.T) {
 			outcomes: []finding.Outcome{
 				finding.OutcomeTrue,
 				finding.OutcomeTrue,
+				finding.OutcomeTrue,
+			},
+		},
+		{
+			name: "Mutable release with no assets is skipped.",
+			raw: &checker.RawResults{
+				SignedReleasesResults: checker.SignedReleasesData{
+					Releases: []clients.Release{
+						{TagName: "v1.0", IsImmutable: false, Assets: []clients.ReleaseAsset{}},
+					},
+				},
+			},
+			outcomes: []finding.Outcome{
+				finding.OutcomeNotApplicable,
 			},
 		},
 	}
