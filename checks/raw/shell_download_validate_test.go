@@ -481,6 +481,34 @@ func Test_isNpmUnpinnedDownload(t *testing.T) {
 			want: true,
 		},
 		{
+			name: "npm install pinned git URL with separate flag value",
+			args: args{
+				cmd: []string{"npm", "install", "--registry", "https://registry.example.com", "github:o/r#2cef47bebf60da141b78b085f3dea3b5733dcc12"},
+			},
+			want: false,
+		},
+		{
+			name: "npm install pinned git URL with prefix flag value",
+			args: args{
+				cmd: []string{"npm", "install", "--prefix", "./app", "github:o/r#2cef47bebf60da141b78b085f3dea3b5733dcc12"},
+			},
+			want: false,
+		},
+		{
+			name: "npm prefix before install subcommand",
+			args: args{
+				cmd: []string{"npm", "--prefix", "./app", "install", "github:o/r#2cef47bebf60da141b78b085f3dea3b5733dcc12"},
+			},
+			want: false,
+		},
+		{
+			name: "npm install registry package after separate flag value",
+			args: args{
+				cmd: []string{"npm", "install", "--registry", "https://registry.example.com", "express"},
+			},
+			want: true,
+		},
+		{
 			name: "npm install pinned git URL with flag",
 			args: args{
 				cmd: []string{"npm", "install", "github:nodeca/js-yaml#2cef47bebf60da141b78b085f3dea3b5733dcc12", "--save-dev"},
