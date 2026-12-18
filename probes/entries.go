@@ -32,6 +32,7 @@ import (
 	"github.com/ossf/scorecard/v5/probes/hasBinaryArtifacts"
 	"github.com/ossf/scorecard/v5/probes/hasDangerousWorkflowScriptInjection"
 	"github.com/ossf/scorecard/v5/probes/hasDangerousWorkflowUntrustedCheckout"
+	"github.com/ossf/scorecard/v5/probes/hasDistributedHistoricalContributions"
 	"github.com/ossf/scorecard/v5/probes/hasFSFOrOSIApprovedLicense"
 	"github.com/ossf/scorecard/v5/probes/hasLicenseFile"
 	"github.com/ossf/scorecard/v5/probes/hasNoGitHubWorkflowPermissionUnknown"
@@ -100,6 +101,7 @@ var (
 		hasLicenseFile.Run,
 		hasFSFOrOSIApprovedLicense.Run,
 	}
+	ContributorAbsenceFactor = []ProbeImpl{hasDistributedHistoricalContributions.Run}
 	Contributors = []ProbeImpl{
 		contributorsFromOrgOrCompany.Run,
 	}
@@ -188,6 +190,7 @@ func init() {
 		CIIBestPractices,
 		CITests,
 		CodeReview,
+		ContributorAbsenceFactor,
 		Contributors,
 		DangerousWorkflows,
 		DependencyToolUpdates,

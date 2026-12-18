@@ -32,6 +32,7 @@ type RawResults struct {
 	CIIBestPracticesResults     CIIBestPracticesData
 	CITestResults               CITestData
 	CodeReviewResults           CodeReviewData
+	ContributorAbsenceResults   clients.ContributionStats
 	ContributorsResults         ContributorsData
 	DangerousWorkflowResults    DangerousWorkflowData
 	DependencyUpdateToolResults DependencyUpdateToolData

@@ -23,6 +23,7 @@ import (
 	"time"
 
 	"github.com/ossf/scorecard/v5/checker"
+	"github.com/ossf/scorecard/v5/clients"
 	sce "github.com/ossf/scorecard/v5/errors"
 )
 
@@ -277,6 +278,8 @@ type jsonRawResults struct {
 	// However, it's harder to get statistics using commit list, so we have a dedicated
 	// structure for it.
 	Contributors jsonContributors `json:"Contributors"`
+	// Historical contribution aggregates, present when the host provides them.
+	ContributorAbsenceFactor *clients.ContributionStats `json:"contributorAbsenceFactor,omitempty"`
 	// Commits.
 	DefaultBranchChangesets []jsonDefaultBranchChangeset `json:"defaultBranchChangesets"`
 	// Archived status of the repo.
@@ -737,6 +740,11 @@ func (r *jsonScorecardRawResult) addBranchProtectionRawResults(bp *checker.Branc
 }
 
 func (r *jsonScorecardRawResult) fillJSONRawResults(raw *checker.RawResults) error {
+	// Contributor-Absence-Factor
+	if raw.ContributorAbsenceResults.Available {
+		r.Results.ContributorAbsenceFactor = &raw.ContributorAbsenceResults
+	}
+
 	// Licenses.
 	if err := r.addLicenseRawResults(&raw.LicenseResults); err != nil {
 		return sce.WithMessage(sce.ErrScorecardInternal, err.Error())

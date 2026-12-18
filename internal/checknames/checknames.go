@@ -23,6 +23,7 @@ const (
 	CIIBestPractices     CheckName = "CII-Best-Practices"
 	CITests              CheckName = "CI-Tests"
 	CodeReview           CheckName = "Code-Review"
+	ContributorAbsence   CheckName = "Contributor-Absence-Factor"
 	Contributors         CheckName = "Contributors"
 	DangerousWorkflow    CheckName = "Dangerous-Workflow"
 	DependencyUpdateTool CheckName = "Dependency-Update-Tool"
@@ -46,6 +47,7 @@ var AllValidChecks []string = []string{
 	CIIBestPractices,
 	CITests,
 	CodeReview,
+	ContributorAbsence,
 	Contributors,
 	DangerousWorkflow,
 	DependencyUpdateTool,
