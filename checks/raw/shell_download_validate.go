@@ -513,7 +513,7 @@ var npmFlagsWithValue = map[string]bool{
 // npmFlagConsumesNextArg reports whether arg is an npm flag whose value is the
 // following argument. Values passed inline with "=" do not consume the next
 // argument.
-func npmFlagConsumesNextArg(arg string, next string) bool {
+func npmFlagConsumesNextArg(arg, next string) bool {
 	if !strings.HasPrefix(arg, "-") || strings.Contains(arg, "=") {
 		return false
 	}
