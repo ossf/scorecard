@@ -946,6 +946,16 @@ func TestIsPackagingWorkflow(t *testing.T) {
 			expected: false,
 		},
 		{
+			name:     "npm trusted publishing with write-all permissions",
+			filename: "../testdata/.github/workflows/github-workflow-packaging-npm-write-all.yaml",
+			expected: true,
+		},
+		{
+			name:     "npm publish with read-all permissions",
+			filename: "../testdata/.github/workflows/github-workflow-packaging-npm-read-all.yaml",
+			expected: false,
+		},
+		{
 			name:     "maven publish",
 			filename: "../testdata/.github/workflows/github-workflow-packaging-maven.yaml",
 			expected: true,
