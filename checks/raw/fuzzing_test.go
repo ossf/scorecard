@@ -19,6 +19,7 @@ import (
 	"io"
 	"path"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 
@@ -212,19 +213,24 @@ func Test_fuzzFileAndFuncMatchPattern(t *testing.T) {
 			if !ok && !tt.wantErr {
 				t.Errorf("retrieve supported language error")
 			}
-			var found bool
-			for _, fileMatchPattern := range langSpecs.filePatterns {
-				fileMatch, err := path.Match(fileMatchPattern, tt.fileName)
-				if (fileMatch != tt.expectedFileMatch || err != nil) && !tt.wantErr {
-					t.Errorf("fileMatch = %v, want %v for %v", fileMatch, tt.expectedFileMatch, tt.name)
+			var fileMatched, found bool
+			for i := range langSpecs {
+				spec := &langSpecs[i]
+				r := regexp.MustCompile(spec.funcPattern)
+				for _, fileMatchPattern := range spec.filePatterns {
+					fileMatch, err := path.Match(fileMatchPattern, tt.fileName)
+					if err != nil && !tt.wantErr {
+						t.Errorf("path.Match error = %v for %v", err, tt.name)
+					}
+					fileMatched = fileMatched || fileMatch
+					found = found || r.MatchString(tt.fileContent)
 				}
-				funcRegexPattern := langSpecs.funcPattern
-				r := regexp.MustCompile(funcRegexPattern)
-				found = found || r.MatchString(tt.fileContent)
 			}
-
+			if (fileMatched != tt.expectedFileMatch) && !tt.wantErr {
+				t.Errorf("fileMatch = %v, want %v for %v", fileMatched, tt.expectedFileMatch, tt.name)
+			}
 			if (found != tt.expectedFuncMatch) && !tt.wantErr {
-				t.Errorf("found = %v, want %v for %v", found, tt.expectedFileMatch, tt.name)
+				t.Errorf("found = %v, want %v for %v", found, tt.expectedFuncMatch, tt.name)
 			}
 		})
 	}
@@ -240,6 +246,7 @@ func Test_checkFuzzFunc(t *testing.T) {
 		langs       []clients.Language
 		fileName    []string
 		fileContent string
+		wantTools   []string
 	}{
 		{
 			name:    "Test_checkFuzzFunc failure",
@@ -832,12 +839,33 @@ func Test_checkFuzzFunc(t *testing.T) {
 				RepoClient: mockClient,
 			}
 			for _, l := range tt.langs {
-				got, _, err := checkFuzzFunc(&req, l.Name)
-				if (got != tt.want || err != nil) && !tt.wantErr {
-					t.Errorf("checkFuzzFunc() = %v, want %v for %v", got, tt.want, tt.name)
+				tools, err := checkFuzzFunc(&req, l.Name)
+				if (err != nil) != tt.wantErr {
+					t.Errorf("checkFuzzFunc() error = %v, wantErr %v for %v", err, tt.wantErr, tt.name)
+					continue
+				}
+				if tt.wantErr {
+					continue
+				}
+				if (len(tools) > 0) != tt.want {
+					t.Errorf("checkFuzzFunc() = %v, want %v for %v", len(tools) > 0, tt.want, tt.name)
+				}
+				if tt.wantTools != nil {
+					assertToolNames(t, tools, tt.wantTools, tt.name)
 				}
 			}
 		})
+	}
+}
+
+func assertToolNames(t *testing.T, tools []checker.Tool, wantTools []string, testName string) {
+	t.Helper()
+	gotNames := make([]string, len(tools))
+	for i := range tools {
+		gotNames[i] = tools[i].Name
+	}
+	if !slices.Equal(gotNames, wantTools) {
+		t.Errorf("checkFuzzFunc() tools = %v, want %v for %v", gotNames, wantTools, testName)
 	}
 }
 
