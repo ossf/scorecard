@@ -171,6 +171,14 @@ var languageFuzzSpecs = map[clients.LanguageName][]languageFuzzConfig{
 				"Fuzzed with cpp LibFuzzer"),
 		},
 	},
+	// Fuzz patterns for Rust: Cargo-fuzz and property-based testing.
+	//
+	// Property-based testing detection is based on imports or invocations of:
+	// * https://github.com/proptest-rs/proptest
+	// * https://github.com/BurntSushi/quickcheck
+	// * https://github.com/camshaft/bolero
+	//
+	// This is not an exhaustive list.
 	clients.Rust: {
 		{
 			filePatterns: []string{"*.rs"},
@@ -178,6 +186,15 @@ var languageFuzzSpecs = map[clients.LanguageName][]languageFuzzConfig{
 			Name:         fuzzers.RustCargoFuzz,
 			Desc: asPointer(
 				"Fuzzed with Cargo-fuzz"),
+		},
+		{
+			filePatterns: []string{"*.rs"},
+			funcPattern: `\b(?:use\s+(?:::\s*)?(?:proptest|quickcheck(?:_macros)?|bolero)(?:::|;|\s+as\b)|` +
+				`extern\s+crate\s+(?:proptest|quickcheck(?:_macros)?|bolero)\b|` +
+				`(?:proptest::proptest|quickcheck::quickcheck|bolero::check)!|` +
+				`quickcheck_macros::quickcheck\b)`,
+			Name: fuzzers.PropertyBasedRust,
+			Desc: propertyBasedDescription("Rust"),
 		},
 	},
 	clients.Java: {

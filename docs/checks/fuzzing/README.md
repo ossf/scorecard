@@ -26,6 +26,11 @@
   * Detection based on presence of `libfuzzer_sys` in Rust files.
 * [FsCheck](https://github.com/fscheck/FsCheck)
   * Detection based on import statements in C# and F# files.
+* Property-based Rust Fuzzers
+  * Detected based on imports or invocations of various testing libraries in Rust files:
+    * [proptest](https://github.com/proptest-rs/proptest)
+    * [quickcheck](https://github.com/BurntSushi/quickcheck)
+    * [bolero](https://github.com/camshaft/bolero)
 
 ## Add Support
 
