@@ -931,6 +931,11 @@ func TestIsPackagingWorkflow(t *testing.T) {
 			expected: true,
 		},
 		{
+			name:     "npm trusted publishing with workspace flag before publish",
+			filename: "../testdata/.github/workflows/github-workflow-packaging-npm-trusted-publishing-workspace.yaml",
+			expected: true,
+		},
+		{
 			name:     "npm publish without registry-url or id-token",
 			filename: "../testdata/.github/workflows/github-workflow-packaging-npm-no-registry-url-no-id-token.yaml",
 			expected: false,

@@ -518,7 +518,8 @@ func IsPackagingWorkflow(workflow *ghworkflow.Workflow, fp string) (JobMatchResu
 			// often omits registry-url; npm then publishes to
 			// registry.npmjs.org by default. Require id-token: write so
 			// unrelated npm steps are not matched, and anchor the publish
-			// command so e.g. `npm exec ... --publish` does not count.
+			// command so e.g. `npm exec ... --publish` does not count, while
+			// allowing global flags such as `npm --workspace=x publish`.
 			Permissions: map[string]string{"id-token": "write"},
 			Steps: []*JobMatcherStep{
 				{
@@ -526,7 +527,7 @@ func IsPackagingWorkflow(workflow *ghworkflow.Workflow, fp string) (JobMatchResu
 					Without: []string{"registry-url"},
 				},
 				{
-					Run: `(^|\s|&&|\|\||;)npm\s+(stage\s+)?publish(\s|$)`,
+					Run: `(^|\s|&&|\|\||;)npm\s+(?:(?:--workspace|-w|--prefix|-C)(?:=\S+|\s+\S+)\s+|--workspaces\s+|--include-workspace-root(?:=\S+)?\s+)*(?:stage\s+)?publish(\s|$)`,
 				},
 			},
 			LogText: "candidate node publishing workflow using npm trusted publishing",
