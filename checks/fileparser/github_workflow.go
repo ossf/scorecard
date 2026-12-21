@@ -527,7 +527,8 @@ func IsPackagingWorkflow(workflow *ghworkflow.Workflow, fp string) (JobMatchResu
 					Without: []string{"registry-url"},
 				},
 				{
-					Run: `(^|\s|&&|\|\||;)npm\s+(?:(?:--workspace|-w|--prefix|-C)(?:=\S+|\s+\S+)\s+|--workspaces\s+|--include-workspace-root(?:=\S+)?\s+)*(?:stage\s+)?publish(\s|$)`,
+					Run: `(^|\s|&&|\|\||;)npm\s+(?:(?:--workspace|-w|--prefix|-C)(?:=\S+|\s+\S+)\s+` +
+						`|--workspaces\s+|--include-workspace-root(?:=\S+)?\s+)*(?:stage\s+)?publish(\s|$)`,
 				},
 			},
 			LogText: "candidate node publishing workflow using npm trusted publishing",
