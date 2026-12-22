@@ -242,3 +242,31 @@ func Test_setup_empty_repo(t *testing.T) {
 		})
 	}
 }
+
+func Test_setup_HTTP_failure_is_not_an_empty_repo(t *testing.T) {
+	t.Parallel()
+	for _, status := range []int{http.StatusForbidden, http.StatusTooManyRequests, http.StatusServiceUnavailable} {
+		t.Run(fmt.Sprintf("status_%d", status), func(t *testing.T) {
+			t.Parallel()
+			ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				w.WriteHeader(status)
+				if _, err := w.Write([]byte(`{"message":"archive unavailable"}`)); err != nil {
+					t.Errorf("write response: %v", err)
+				}
+			}))
+			t.Cleanup(ts.Close)
+
+			archiveURL := ts.URL + "/{archive_format}{/ref}"
+			repo := github.Repository{ArchiveURL: &archiveURL}
+			handler := tarballHandler{httpClient: ts.Client()}
+			handler.init(t.Context(), &repo, clients.HeadSHA)
+			files, err := handler.listFiles(func(string) (bool, error) { return true, nil })
+			if err == nil || !strings.Contains(err.Error(), fmt.Sprintf("%d", status)) {
+				t.Fatalf("expected HTTP %d error, got files %v and error %v", status, files, err)
+			}
+			if handler.tempDir != "" {
+				t.Fatalf("HTTP failure created temporary archive directory %q", handler.tempDir)
+			}
+		})
+	}
+}
