@@ -42,8 +42,9 @@ type dotnetCsprojLockedData struct {
 }
 
 type nugetPostProcessData struct {
-	CsprojConfigs []dotnetCsprojLockedData
-	CpmConfig     properties.CentralPackageManagementConfig
+	CsprojConfigs   []dotnetCsprojLockedData
+	packageVersions []properties.NugetPackage
+	CpmConfig       properties.CentralPackageManagementConfig
 }
 
 // PinningDependencies checks for (un)pinned dependencies.
@@ -155,8 +156,14 @@ func processDirectoryPropsFile(path string, content []byte, args ...interface{})
 		})
 		return true, nil
 	}
-	pdata.CpmConfig = cpmConfig
-	return false, nil
+	pdata.packageVersions = append(pdata.packageVersions, cpmConfig.PackageVersions...)
+	if cpmConfig.IsCPMEnabled {
+		pdata.CpmConfig.IsCPMEnabled = true
+	}
+	if pdata.CpmConfig.IsCPMEnabled {
+		pdata.CpmConfig.PackageVersions = pdata.packageVersions
+	}
+	return true, nil
 }
 
 func getUnpinnedNugetDependencies(pinningDependenciesData *checker.PinningDependenciesData) []*checker.Dependency {
