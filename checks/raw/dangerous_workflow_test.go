@@ -117,11 +117,6 @@ func TestUntrustedContextVariables(t *testing.T) {
 			expected: true,
 		},
 		{
-			name:     "toJSON github.event subfield ignored",
-			variable: "toJSON(github.event.pull_request)",
-			expected: false,
-		},
-		{
 			name:     "toJSON case insensitive",
 			variable: "TOJSON(github.event)",
 			expected: true,
@@ -134,6 +129,81 @@ func TestUntrustedContextVariables(t *testing.T) {
 		{
 			name:     "toJSON safe property",
 			variable: "toJSON(github.repository)",
+			expected: false,
+		},
+		{
+			name:     "toJSON untrusted issue object",
+			variable: "toJSON(github.event.issue)",
+			expected: true,
+		},
+		{
+			name:     "toJSON untrusted pull_request object",
+			variable: "toJSON(github.event.pull_request)",
+			expected: true,
+		},
+		{
+			name:     "toJSON untrusted pull_request.head object",
+			variable: "toJSON(github.event.pull_request.head)",
+			expected: true,
+		},
+		{
+			name:     "toJSON untrusted pull_request.head.repo object",
+			variable: "toJSON(github.event.pull_request.head.repo)",
+			expected: true,
+		},
+		{
+			name:     "toJSON untrusted comment object",
+			variable: "toJSON(github.event.comment)",
+			expected: true,
+		},
+		{
+			name:     "toJSON untrusted review object",
+			variable: "toJSON(github.event.review)",
+			expected: true,
+		},
+		{
+			name:     "toJSON untrusted review_comment object",
+			variable: "toJSON(github.event.review_comment)",
+			expected: true,
+		},
+		{
+			name:     "toJSON untrusted discussion object",
+			variable: "toJSON(github.event.discussion)",
+			expected: true,
+		},
+		{
+			name:     "toJSON untrusted commits array",
+			variable: "toJSON(github.event.commits)",
+			expected: true,
+		},
+		{
+			name:     "toJSON untrusted indexed commit object",
+			variable: "toJSON(github.event.commits[0])",
+			expected: true,
+		},
+		{
+			name:     "toJSON untrusted head_commit object",
+			variable: "toJSON(github.event.head_commit)",
+			expected: true,
+		},
+		{
+			name:     "toJSON untrusted blocked_user object",
+			variable: "toJSON(github.event.blocked_user)",
+			expected: true,
+		},
+		{
+			name:     "toJSON safe pull_request number",
+			variable: "toJSON(github.event.pull_request.number)",
+			expected: false,
+		},
+		{
+			name:     "toJSON safe event action",
+			variable: "toJSON(github.event.action)",
+			expected: false,
+		},
+		{
+			name:     "toJSON safe repository name",
+			variable: "toJSON(github.event.repository.name)",
 			expected: false,
 		},
 	}
