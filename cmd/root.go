@@ -53,7 +53,7 @@ const (
 A token is required for remote repositories (not for --local), set as an environment
 variable: GITHUB_AUTH_TOKEN for GitHub (GITHUB_TOKEN, GH_AUTH_TOKEN and GH_TOKEN
 are also accepted), or GITLAB_AUTH_TOKEN for GitLab repositories.`
-	scorecardUse = `./scorecard (--repo=<repo> | --local=<folder> | --org=<organization> | ` +
+	scorecardUse = `scorecard (--repo=<repo> | --local=<folder> | --org=<organization> | ` +
 		`--{npm,pypi,rubygems,nuget}=<package_name>) [--checks=check1,...] [--show-details] [--show-annotations]`
 	scorecardShort   = "OpenSSF Scorecard"
 	scorecardExample = "  scorecard --repo=github.com/ossf/scorecard"
