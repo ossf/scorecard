@@ -644,6 +644,43 @@ func TestLicenseFileCheck(t *testing.T) {
 				"",
 			},
 		},
+		{
+			name:       "LICENSE",
+			filename:   "LICENSE",
+			shouldFail: true,
+			extensions: []string{
+				".dock",
+				".mdf",
+				".htmls",
+				".txtfoo",
+			},
+		},
+		{
+			name:       "LICENSE-GPL-2.0",
+			filename:   "LICENSE-GPL-2.0",
+			shouldFail: false,
+			extensions: []string{
+				".txt",
+				".md",
+			},
+		},
+		{
+			name:       "LICENSE-GPL-2.0",
+			filename:   "LICENSE-GPL-2.0",
+			shouldFail: true,
+			extensions: []string{
+				".dock",
+				".go",
+			},
+		},
+		{
+			name:       "LICENSES/GPL-2.0",
+			filename:   "LICENSES/GPL-2.0",
+			shouldFail: true,
+			extensions: []string{
+				".dock",
+			},
+		},
 	}
 
 	for _, tt := range tests {
