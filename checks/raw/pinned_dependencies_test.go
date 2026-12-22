@@ -3003,3 +3003,159 @@ func TestAnalyseCentralPackageManagementPinned(t *testing.T) {
 func newString(s string) *string {
 	return &s
 }
+
+func TestMakefilePinning(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name         string
+		path         string
+		content      string
+		wantUnpinned int
+		wantStart    uint
+	}{
+		{
+			name: "unpinned curl pipe bash in Makefile",
+			path: "Makefile",
+			content: strings.Join([]string{
+				".PHONY: install",
+				"install:",
+				"\tcurl -sSL https://example.com/install.sh | bash",
+			}, "\n"),
+			wantUnpinned: 1,
+			wantStart:    3,
+		},
+		{
+			name: "make command prefixes @ - + are stripped",
+			path: "Makefile",
+			content: strings.Join([]string{
+				"setup:",
+				"\t@curl -sSL https://example.com/a.sh | bash",
+				"\t-wget -qO- https://example.com/b.sh | sh",
+				"\t+curl -sSL https://example.com/c.sh | bash",
+			}, "\n"),
+			wantUnpinned: 3,
+			wantStart:    2,
+		},
+		{
+			name: "multiline recipe with backslash continuation",
+			path: "Makefile",
+			content: strings.Join([]string{
+				"all:",
+				"\tcurl -sSL \\",
+				"\thttps://example.com/install.sh \\",
+				"\t| bash",
+			}, "\n"),
+			wantUnpinned: 1,
+			wantStart:    2,
+		},
+		{
+			name: "pinned download with checksum produces zero unpinned",
+			path: "Makefile",
+			content: strings.Join([]string{
+				"download:",
+				"\tcurl -sSL https://example.com/archive.tar.gz -o /tmp/archive.tar.gz",
+				"\techo 'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855  /tmp/archive.tar.gz' | sha256sum -c -",
+			}, "\n"),
+			wantUnpinned: 0,
+		},
+		{
+			name: "comments and variable assignments do not false positive",
+			path: "Makefile",
+			content: strings.Join([]string{
+				"# curl -sSL https://example.com/install.sh | bash",
+				"INSTALL_CMD = curl -sSL https://example.com/install.sh | bash",
+				"OTHER := wget -qO- https://example.com/install.sh | sh",
+				"define HELP_TEXT",
+				"\tcurl -sSL https://example.com/install.sh | bash",
+				"endef",
+				"test:",
+				"\t# curl -sSL https://example.com/install.sh | bash",
+				"\t@echo running tests",
+			}, "\n"),
+			wantUnpinned: 0,
+		},
+		{
+			name: "GNUmakefile is supported",
+			path: "GNUmakefile",
+			content: strings.Join([]string{
+				"tools:",
+				"\tcurl -sSL https://example.com/tool.sh | sh",
+			}, "\n"),
+			wantUnpinned: 1,
+			wantStart:    2,
+		},
+		{
+			name: "lowercase makefile is supported",
+			path: "makefile",
+			content: strings.Join([]string{
+				"tools:",
+				"\tcurl -sSL https://example.com/tool.sh | sh",
+			}, "\n"),
+			wantUnpinned: 1,
+			wantStart:    2,
+		},
+		{
+			name: "included .mk file is supported",
+			path: "build/deps.mk",
+			content: strings.Join([]string{
+				"deps:",
+				"\twget -qO- https://example.com/deps.sh | bash",
+			}, "\n"),
+			wantUnpinned: 1,
+			wantStart:    2,
+		},
+		{
+			name: "escaped $$ in recipe is handled safely",
+			path: "Makefile",
+			content: strings.Join([]string{
+				"env:",
+				"\t@echo $$HOME && curl -sSL https://example.com/install.sh | bash",
+			}, "\n"),
+			wantUnpinned: 1,
+			wantStart:    2,
+		},
+		{
+			name: "non-Makefile and vendor Makefiles are ignored",
+			path: "vendor/Makefile",
+			content: strings.Join([]string{
+				"install:",
+				"\tcurl -sSL https://example.com/install.sh | bash",
+			}, "\n"),
+			wantUnpinned: 0,
+		},
+		{
+			name: "Makefile.am is ignored",
+			path: "Makefile.am",
+			content: strings.Join([]string{
+				"install:",
+				"\tcurl -sSL https://example.com/install.sh | bash",
+			}, "\n"),
+			wantUnpinned: 0,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			var r checker.PinningDependenciesData
+			cont, err := validateMakefileInsecureDownloads(tt.path, []byte(tt.content), &r)
+			if err != nil {
+				t.Fatalf("unexpected error: %v", err)
+			}
+			if !cont {
+				t.Fatalf("expected fileparser to continue")
+			}
+			gotUnpinned := countUnpinned(r.Dependencies)
+			if gotUnpinned != tt.wantUnpinned {
+				t.Errorf("expected %d unpinned dependencies, got %d (deps=%+v, errs=%+v)",
+					tt.wantUnpinned, gotUnpinned, r.Dependencies, r.ProcessingErrors)
+			}
+			if tt.wantStart > 0 && len(r.Dependencies) > 0 {
+				if got := r.Dependencies[0].Location.Offset; got != tt.wantStart {
+					t.Errorf("expected start line %d, got %d", tt.wantStart, got)
+				}
+			}
+		})
+	}
+}
