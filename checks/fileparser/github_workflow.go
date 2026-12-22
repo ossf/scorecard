@@ -330,6 +330,10 @@ func IsGitHubOwnedAction(actionName string) bool {
 type JobMatcher struct {
 	// The text to be logged when a job match is found.
 	LogText string
+	// If set, the job's effective permissions must have these scopes and
+	// levels. Job-level permissions take precedence over workflow-level
+	// permissions, matching GitHub Actions semantics.
+	Permissions map[string]string
 	// Each step in this field has a matching step in the job.
 	Steps []*JobMatcherStep
 }
@@ -340,6 +344,8 @@ type JobMatcherStep struct {
 	Uses string
 	// If set, the step's 'With' have the keys and values that are in this field.
 	With map[string]string
+	// If set, the step's 'With' must not have any of these keys.
+	Without []string
 	// If set, the step's 'Run' must match this field. Does a regex match using this field.
 	Run string
 }
@@ -356,7 +362,7 @@ func AnyJobsMatch(workflow *ghworkflow.Workflow, jobMatchers []JobMatcher, fp st
 ) (JobMatchResult, bool) {
 	for _, job := range workflow.Jobs {
 		for _, matcher := range jobMatchers {
-			if !matcher.matches(job) {
+			if !matcher.matches(workflow, job) {
 				continue
 			}
 
@@ -382,7 +388,12 @@ func AnyJobsMatch(workflow *ghworkflow.Workflow, jobMatchers []JobMatcher, fp st
 }
 
 // matches returns true if the job matches the job matcher.
-func (m *JobMatcher) matches(job *ghworkflow.Job) bool {
+func (m *JobMatcher) matches(workflow *ghworkflow.Workflow, job *ghworkflow.Job) bool {
+	for scope, level := range m.Permissions {
+		if effectivePermission(workflow, job, scope) != level {
+			return false
+		}
+	}
 	for _, stepToMatch := range m.Steps {
 		hasMatch := false
 
@@ -407,6 +418,33 @@ func (m *JobMatcher) matches(job *ghworkflow.Job) bool {
 	return true
 }
 
+// effectivePermission returns the level granted to scope for job, or "" if
+// the scope is not granted. A job-level permissions section replaces the
+// workflow-level one entirely; scopes it does not list are not granted.
+func effectivePermission(workflow *ghworkflow.Workflow, job *ghworkflow.Job, scope string) string {
+	permissions := workflow.Permissions
+	if job.Permissions != nil {
+		permissions = job.Permissions
+	}
+	if permissions == nil {
+		return ""
+	}
+	if permissions.All != nil {
+		switch permissions.All.Value {
+		case "write-all":
+			return "write"
+		case "read-all":
+			return "read"
+		default:
+			return ""
+		}
+	}
+	if s, ok := permissions.Scopes[scope]; ok && s != nil && s.Value != nil {
+		return s.Value.Value
+	}
+	return ""
+}
+
 // stepsMatch returns true if the fields on 'stepToMatch' match what's in 'step'.
 func stepsMatch(stepToMatch *JobMatcherStep, step *ghworkflow.Step) bool {
 	// Make sure 'uses' matches if present.
@@ -429,6 +467,16 @@ func stepsMatch(stepToMatch *JobMatcherStep, step *ghworkflow.Step) bool {
 		for keyToMatch, valToMatch := range stepToMatch.With {
 			input, ok := with[keyToMatch]
 			if !ok || input == nil || input.Value == nil || input.Value.Value != valToMatch {
+				return false
+			}
+		}
+	}
+
+	// Make sure inputs that must be absent are absent.
+	if len(stepToMatch.Without) > 0 {
+		with := getWith(step)
+		for _, key := range stepToMatch.Without {
+			if _, ok := with[key]; ok {
 				return false
 			}
 		}
@@ -464,6 +512,26 @@ func IsPackagingWorkflow(workflow *ghworkflow.Workflow, fp string) (JobMatchResu
 				},
 			},
 			LogText: "candidate node publishing workflow using npm",
+		},
+		{
+			// npm trusted publishing (OIDC) needs no token, so setup-node
+			// often omits registry-url; npm then publishes to
+			// registry.npmjs.org by default. Require id-token: write so
+			// unrelated npm steps are not matched, and anchor the publish
+			// command so e.g. `npm exec ... --publish` does not count, while
+			// allowing global flags such as `npm --workspace=x publish`.
+			Permissions: map[string]string{"id-token": "write"},
+			Steps: []*JobMatcherStep{
+				{
+					Uses:    "actions/setup-node",
+					Without: []string{"registry-url"},
+				},
+				{
+					Run: `(^|\s|&&|\|\||;)npm\s+(?:(?:--workspace|-w|--prefix|-C)(?:=\S+|\s+\S+)\s+` +
+						`|--workspaces\s+|--include-workspace-root(?:=\S+)?\s+)*(?:stage\s+)?publish(\s|$)`,
+				},
+			},
+			LogText: "candidate node publishing workflow using npm trusted publishing",
 		},
 		{
 			// Java packages with maven.
