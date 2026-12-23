@@ -14,9 +14,13 @@
 package roundtripper
 
 import (
+	"io"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
+	"strings"
 	"testing"
+	"time"
 
 	"github.com/ossf/scorecard/v5/log"
 )
@@ -96,4 +100,67 @@ func TestRoundTrip(t *testing.T) {
 			t.Errorf("Expected 2 requests, got %d", requestCount)
 		}
 	})
+}
+
+type fakeTokenAccessor struct{}
+
+func (fakeTokenAccessor) Next() (uint64, string) { return 0, "token" }
+func (fakeTokenAccessor) Release(uint64)         {}
+
+func TestRoundTrip_retrySendsSameRequest(t *testing.T) {
+	t.Parallel()
+	const query = `{"query":"{viewer{login}}"}`
+	tests := []struct {
+		header string
+		value  string
+	}{
+		{header: "Retry-After", value: "1"},
+		{header: "X-RateLimit-Remaining", value: "0"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.header, func(t *testing.T) {
+			t.Parallel()
+			var auth [][]string
+			var bodies []string
+			ts := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				body, err := io.ReadAll(r.Body)
+				if err != nil {
+					t.Errorf("reading body: %v", err)
+				}
+				auth = append(auth, r.Header.Values("Authorization"))
+				bodies = append(bodies, string(body))
+				if len(bodies) == 1 {
+					w.Header().Set(tt.header, tt.value)
+					w.Header().Set("X-RateLimit-Reset", strconv.FormatInt(time.Now().Unix(), 10))
+				}
+			}))
+			ts.EnableHTTP2 = true // like GitHub; over HTTP/1 net/http may replace a used body itself
+			ts.StartTLS()
+			defer ts.Close()
+
+			transport := MakeRateLimitedTransport(
+				makeGitHubTransport(ts.Client().Transport, fakeTokenAccessor{}), log.NewLogger(log.DefaultLevel))
+			req, err := http.NewRequestWithContext(t.Context(), http.MethodPost, ts.URL, strings.NewReader(query))
+			if err != nil {
+				t.Fatalf("creating request: %v", err)
+			}
+			resp, err := transport.RoundTrip(req)
+			if err != nil {
+				t.Fatalf("RoundTrip: %v", err)
+			}
+			defer resp.Body.Close()
+
+			if len(bodies) != 2 {
+				t.Fatalf("got %d requests, want 2", len(bodies))
+			}
+			for i := range bodies {
+				if len(auth[i]) != 1 || auth[i][0] != "Bearer token" {
+					t.Errorf("request %d: Authorization = %q, want one token", i+1, auth[i])
+				}
+				if bodies[i] != query {
+					t.Errorf("request %d: body = %q, want %q", i+1, bodies[i], query)
+				}
+			}
+		})
+	}
 }
