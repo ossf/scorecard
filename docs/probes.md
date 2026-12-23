@@ -245,13 +245,13 @@ If a license file is not found, the probe returns a single OutcomeFalse.
 
 **Lifecycle**: experimental
 
-**Description**: Checks that GitHub workflows have workflows with unknown permissions
+**Description**: Checks that no GitHub workflow has unknown permissions
 
 **Motivation**: Unknown permissions may be a result of a bug or another error from fetching the permission levels.
 
 **Implementation**: The probe checks the permission levels of a projects workflows and collects the workflows that have unknown permissions.
 
-**Outcomes**: The probe returns 1 false outcome per workflow without unknown permission level(s).
+**Outcomes**: The probe returns 1 false outcome per workflow with unknown permission level(s).
 The probe returns 1 true outcome if the project has no workflows with unknown permission levels.
 
 
