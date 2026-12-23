@@ -293,6 +293,36 @@ func TestBranchProtection(t *testing.T) {
 			},
 			want: checker.BranchProtectionsData{CodeownersFiles: []string{}},
 		},
+		{
+			name: "release-target-41-hex-chars-is-a-branch-name",
+			releases: []clients.Release{
+				{TargetCommitish: strings.Repeat("a", 41)},
+			},
+			branches: branchesArg{
+				{name: strings.Repeat("a", 41), err: errBPTest},
+			},
+			wantErr: errBPTest,
+		},
+		{
+			name: "release-target-63-hex-chars-is-a-branch-name",
+			releases: []clients.Release{
+				{TargetCommitish: strings.Repeat("a", 63)},
+			},
+			branches: branchesArg{
+				{name: strings.Repeat("a", 63), err: errBPTest},
+			},
+			wantErr: errBPTest,
+		},
+		{
+			name: "release-target-40-chars-with-non-hex-letter-is-a-branch-name",
+			releases: []clients.Release{
+				{TargetCommitish: strings.Repeat("a", 39) + "g"},
+			},
+			branches: branchesArg{
+				{name: strings.Repeat("a", 39) + "g", err: errBPTest},
+			},
+			wantErr: errBPTest,
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
