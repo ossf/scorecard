@@ -188,6 +188,23 @@ type Report struct {
 // profile. It returns results in catalog order, and the IDs of the
 // requirements in the profile that have no mapping.
 func Evaluate(release *Release, profile string, in Input) ([]RequirementResult, []string) {
+	return evaluate(release, profile, func(m *Mapping) Outcome { return m.Evaluate(in) })
+}
+
+// EvaluateUnknown is Evaluate for a run that collected no data: every
+// mapped requirement in the profile is UNKNOWN, with the explanation.
+// Applicability and coverage don't depend on the data, so requirements
+// outside the profile and requirements without a mapping are reported as
+// Evaluate reports them.
+func EvaluateUnknown(release *Release, profile, explanation string) ([]RequirementResult, []string) {
+	return evaluate(release, profile, func(*Mapping) Outcome {
+		return Outcome{Result: Unknown, Explanation: explanation}
+	})
+}
+
+// evaluate gives each mapped requirement in the profile the outcome that
+// assess returns for its mapping.
+func evaluate(release *Release, profile string, assess func(*Mapping) Outcome) ([]RequirementResult, []string) {
 	var results []RequirementResult
 	var notEvaluated []string
 	for i := range release.Requirements {
@@ -206,7 +223,7 @@ func Evaluate(release *Release, profile string, in Input) ([]RequirementResult, 
 				Evidence:    []finding.Finding{},
 			})
 		default:
-			out := m.Evaluate(in)
+			out := assess(m)
 			evidence := out.Evidence
 			if evidence == nil {
 				evidence = []finding.Finding{}
