@@ -148,8 +148,8 @@ Asking a client "What's the OpenSSF Scorecard for golang/go?" calls
   "source": "cached-rest",
   "score": 6.2,
   "checks": [
-    { "name": "Code-Review", "score": 10, "reason": "..." },
-    { "name": "Fuzzing", "score": 10, "reason": "..." }
+    { "name": "Code-Review", "score": 10, "reason": "...", "risk": "High" },
+    { "name": "Fuzzing", "score": 10, "reason": "...", "risk": "Medium" }
   ],
   "caveats": [
     "The Scorecard REST API serves results that projects publish with publish_results: true and results from Scorecard's weekly scan of public repositories.",
@@ -170,6 +170,9 @@ Asking a client "What's the OpenSSF Scorecard for golang/go?" calls
 result — the two are unrelated and easy to confuse. `missing_checks` lists the
 non-experimental checks for the repository's platform that the result does not
 include, and `complete` is `true` only when that list is empty.
+
+Each check includes its `risk` level when the server has it in its check
+catalog. The risk level is independent of the score for the repository.
 
 ## Caveats
 

@@ -81,6 +81,7 @@ type getRepoScoreInput struct {
 type checkSummary struct {
 	Name   string `json:"name"`
 	Reason string `json:"reason,omitempty"`
+	Risk   string `json:"risk,omitempty" jsonschema:"catalog risk level: Critical, High, Medium, or Low"`
 	Score  int    `json:"score" jsonschema:"score 0-10, or -1 for inconclusive"`
 }
 
@@ -168,7 +169,7 @@ func registerResultTools(s *mcp.Server, p provider.Provider, cat *catalog.Catalo
 	mcp.AddTool(s, &mcp.Tool{
 		Name: "get_repo_score",
 		Description: "Return an OpenSSF Scorecard aggregate score and a per-check summary " +
-			"(name, score, short reason) for one repository. This is a compact summary; use " +
+			"(name, score, short reason, and catalog risk when known) for one repository. Use " +
 			"get_check_result for a single check's full details, and explain_check for a " +
 			"check's methodology. Data comes from the OpenSSF Scorecard REST API " +
 			"(https://api.scorecard.dev).",
@@ -192,7 +193,7 @@ func registerResultTools(s *mcp.Server, p provider.Provider, cat *catalog.Catalo
 		if err != nil {
 			return nil, repoScoreOutput{}, err
 		}
-		return nil, toRepoScore(res), nil
+		return nil, toRepoScore(res, cat), nil
 	})
 
 	mcp.AddTool(s, &mcp.Tool{
@@ -423,10 +424,14 @@ func toCheckDetail(c model.Check, maxDetails int) checkDetail {
 	}
 }
 
-func toRepoScore(res *model.Result) repoScoreOutput {
+func toRepoScore(res *model.Result, cat *catalog.Catalog) repoScoreOutput {
 	summaries := make([]checkSummary, 0, len(res.Checks))
 	for _, c := range res.Checks {
-		summaries = append(summaries, checkSummary{Name: c.Name, Score: c.Score, Reason: c.Reason})
+		summary := checkSummary{Name: c.Name, Score: c.Score, Reason: c.Reason}
+		if info, err := cat.Explain(c.Name); err == nil {
+			summary.Risk = info.Risk
+		}
+		summaries = append(summaries, summary)
 	}
 	return repoScoreOutput{
 		Repo:          res.Repo,
