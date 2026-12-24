@@ -396,7 +396,7 @@ start and end line for source files, start line for URLs, character
 offset for text files, and byte offset plus start line for binaries. Line
 numbers MUST be at least 1. When no such location exists, or details are
 not shown, the system MUST emit a single result whose location URI is
-`no file associated with this alert` at line 1.
+`no%20file%20associated%20with%20this%20alert` at line 1.
 
 #### Scenario: Location from a Warn detail
 
@@ -408,7 +408,7 @@ not shown, the system MUST emit a single result whose location URI is
 
 - **GIVEN** a failing check rendered without `--show-details`
 - **THEN** exactly one result is emitted for the check
-- **AND** its location URI is `no file associated with this alert`
+- **AND** its location URI is `no%20file%20associated%20with%20this%20alert`
 
 ### Requirement: SARIF Result Messages
 
