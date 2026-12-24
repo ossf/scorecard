@@ -68,16 +68,11 @@ func Run(raw *checker.RawResults) ([]finding.Finding, string, error) {
 			break
 		}
 
-		if len(release.Assets) == 0 {
-			continue
-		}
-
-		loc := &finding.Location{
-			Type: finding.FileTypeURL,
-			Path: release.URL,
-		}
-
 		if release.IsImmutable {
+			loc := &finding.Location{
+				Type: finding.FileTypeURL,
+				Path: release.URL,
+			}
 			f, err := finding.NewWith(fs, Probe,
 				fmt.Sprintf("immutable release: %s", release.TagName),
 				loc,
@@ -88,6 +83,15 @@ func Run(raw *checker.RawResults) ([]finding.Finding, string, error) {
 			f = f.WithValue(ReleaseNameKey, release.TagName)
 			findings = append(findings, *f)
 			continue
+		}
+
+		if len(release.Assets) == 0 {
+			continue
+		}
+
+		loc := &finding.Location{
+			Type: finding.FileTypeURL,
+			Path: release.URL,
 		}
 
 		// Release is not immutable
