@@ -49,7 +49,9 @@ func containsUntrustedContextPattern(variable string) bool {
 			`blocked_user\.email|` +
 			`pull_request\.head\.ref|` +
 			`pull_request\.head\.label|` +
-			`pull_request\.head\.repo\.default_branch).*`)
+			`pull_request\.head\.repo\.default_branch|` +
+			`workflow_run\.head_repository\.homepage|` +
+			`workflow_run\.head_repository\.default_branch).*`)
 
 	if strings.Contains(variable, "github.head_ref") {
 		return true

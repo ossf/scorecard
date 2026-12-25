@@ -136,6 +136,31 @@ func TestUntrustedContextVariables(t *testing.T) {
 			variable: "toJSON(github.repository)",
 			expected: false,
 		},
+		{
+			name:     "workflow_run head_repository homepage",
+			variable: "github.event.workflow_run.head_repository.homepage",
+			expected: true,
+		},
+		{
+			name:     "workflow_run head_repository default_branch",
+			variable: "github.event.workflow_run.head_repository.default_branch",
+			expected: true,
+		},
+		{
+			name:     "base repository homepage",
+			variable: "github.event.repository.homepage",
+			expected: false,
+		},
+		{
+			name:     "base repository default_branch",
+			variable: "github.event.repository.default_branch",
+			expected: false,
+		},
+		{
+			name:     "workflow_run head_repository id",
+			variable: "github.event.workflow_run.head_repository.id",
+			expected: false,
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
