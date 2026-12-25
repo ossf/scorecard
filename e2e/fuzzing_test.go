@@ -16,6 +16,7 @@ package e2e
 
 import (
 	"context"
+	"fmt"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -27,6 +28,9 @@ import (
 	"github.com/ossf/scorecard/v5/clients/githubrepo"
 	"github.com/ossf/scorecard/v5/clients/gitlabrepo"
 	"github.com/ossf/scorecard/v5/clients/ossfuzz"
+	"github.com/ossf/scorecard/v5/finding"
+	"github.com/ossf/scorecard/v5/internal/fuzzers"
+	"github.com/ossf/scorecard/v5/probes/fuzzed"
 	scut "github.com/ossf/scorecard/v5/utests"
 )
 
@@ -49,15 +53,8 @@ var _ = Describe("E2E TEST:"+checks.CheckFuzzing, func() {
 				Repo:        repo,
 				Dlogger:     &dl,
 			}
-			expected := scut.TestReturn{
-				Error:         nil,
-				Score:         checker.MaxResultScore,
-				NumberOfWarn:  0,
-				NumberOfInfo:  1, // 1 for OSSFuzz; native fuzz funcs moved to ossf/scorecard-infra
-				NumberOfDebug: 0,
-			}
 			result := checks.Fuzzing(&req)
-			scut.ValidateTestReturn(GinkgoTB(), "use fuzzing", &expected, &result, &dl)
+			expectFuzzerDetected(&result, &dl, fuzzers.OSSFuzz)
 			Expect(repoClient.Close()).Should(BeNil())
 			Expect(ossFuzzRepoClient.Close()).Should(BeNil())
 		})
@@ -81,15 +78,8 @@ var _ = Describe("E2E TEST:"+checks.CheckFuzzing, func() {
 				Repo:        repo,
 				Dlogger:     &dl,
 			}
-			expected := scut.TestReturn{
-				Error:         nil,
-				Score:         checker.MaxResultScore,
-				NumberOfWarn:  0,
-				NumberOfInfo:  1,
-				NumberOfDebug: 0,
-			}
 			result := checks.Fuzzing(&req)
-			scut.ValidateTestReturn(GinkgoTB(), "use fuzzing", &expected, &result, &dl)
+			expectFuzzerDetected(&result, &dl, fuzzers.OSSFuzz)
 			Expect(repoClient.Close()).Should(BeNil())
 			Expect(ossFuzzRepoClient.Close()).Should(BeNil())
 		})
@@ -203,3 +193,37 @@ var _ = Describe("E2E TEST:"+checks.CheckFuzzing, func() {
 		})
 	})
 })
+
+// expectFuzzerDetected asserts that the Fuzzing check passed and reported
+// tool, a fuzzing service such as OSS-Fuzz, exactly once with no warn or
+// debug messages. Other info messages vary with the repository's contents,
+// so they are not checked.
+func expectFuzzerDetected(result *checker.CheckResult, dl *scut.TestDetailLogger, tool string) {
+	GinkgoHelper()
+	var detected, unexpected []string
+	for _, d := range dl.Flush() {
+		f := d.Msg.Finding
+		if d.Type != checker.DetailInfo {
+			msg := d.Msg.Text
+			if f != nil {
+				msg = f.Message
+			}
+			unexpected = append(unexpected, msg)
+			continue
+		}
+		if f != nil && f.Outcome == finding.OutcomeTrue {
+			detected = append(detected, f.Values[fuzzed.ToolKey])
+		}
+	}
+	desc := fmt.Sprintf("detected: %v; warn/debug: %v", detected, unexpected)
+	Expect(result.Error).Should(BeNil(), desc)
+	Expect(result.Score).Should(Equal(checker.MaxResultScore), desc)
+	Expect(unexpected).Should(BeEmpty(), desc)
+	count := 0
+	for _, t := range detected {
+		if t == tool {
+			count++
+		}
+	}
+	Expect(count).Should(Equal(1), "times %s was detected; %s", tool, desc)
+}
