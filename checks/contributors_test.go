@@ -16,7 +16,6 @@ package checks
 
 import (
 	"errors"
-	"strings"
 	"testing"
 
 	"go.uber.org/mock/gomock"
@@ -55,6 +54,81 @@ func TestContributors(t *testing.T) {
 			expected: checker.CheckResult{
 				Score: 0,
 			},
+		},
+		{
+			err:  nil,
+			name: "Single contributor in multiple organizations does not get full score",
+			contrib: []clients.User{
+				{
+					Companies:        []string{"company1"},
+					NumContributions: 10,
+					Organizations: []clients.User{
+						{Login: "org1"},
+						{Login: "org2"},
+						{Login: "org3"},
+					},
+				},
+			},
+			expected: checker.CheckResult{
+				Score: 3,
+			},
+			expectedDetail: "found contributions from: company1",
+		},
+		{
+			err:  nil,
+			name: "Three contributors with Hall constraint do not get full score",
+			contrib: []clients.User{
+				{
+					NumContributions: 10,
+					Organizations:    []clients.User{{Login: "org1"}},
+				},
+				{
+					NumContributions: 10,
+					Organizations:    []clients.User{{Login: "org1"}},
+				},
+				{
+					NumContributions: 10,
+					Organizations: []clients.User{
+						{Login: "org1"},
+						{Login: "org2"},
+						{Login: "org3"},
+					},
+				},
+			},
+			expected: checker.CheckResult{
+				Score: 6,
+			},
+			expectedDetail: "found contributions from: org1, org2",
+		},
+		{
+			err:  nil,
+			name: "Three contributors with overlapping organizations get full score",
+			contrib: []clients.User{
+				{
+					NumContributions: 10,
+					Organizations: []clients.User{
+						{Login: "org1"},
+						{Login: "org2"},
+					},
+				},
+				{
+					NumContributions: 10,
+					Organizations: []clients.User{
+						{Login: "org1"},
+						{Login: "org3"},
+					},
+				},
+				{
+					NumContributions: 10,
+					Organizations: []clients.User{
+						{Login: "org1"},
+					},
+				},
+			},
+			expected: checker.CheckResult{
+				Score: 10,
+			},
+			expectedDetail: "found contributions from: org1, org2, org3",
 		},
 		{
 			err:  nil,
@@ -135,7 +209,7 @@ func TestContributors(t *testing.T) {
 			expected: checker.CheckResult{
 				Score: 10,
 			},
-			expectedDetail: "found contributions from: company1, company2, company3, company4, company5, org1, org2",
+			expectedDetail: "found contributions from: company1, company2, company3, company4, company5",
 		},
 		{
 			err:     nil,
@@ -191,8 +265,8 @@ func TestContributors(t *testing.T) {
 					t.Errorf("expected one check detail, got %d", len(details))
 				}
 				detail := details[0].Msg.Text
-				if !strings.Contains(detail, tt.expectedDetail) {
-					t.Errorf("expected %q but didn't find it: %q", tt.expectedDetail, detail)
+				if detail != tt.expectedDetail {
+					t.Errorf("expected %q, got %q", tt.expectedDetail, detail)
 				}
 			}
 		})
