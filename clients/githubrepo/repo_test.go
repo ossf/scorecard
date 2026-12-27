@@ -39,6 +39,26 @@ func TestRepoURL_IsValid(t *testing.T) {
 			wantErr:  false,
 		},
 		{
+			name: "GitHub clone URL with .git suffix",
+			expected: Repo{
+				host:  "github.com",
+				owner: "ossf",
+				repo:  "scorecard",
+			},
+			inputURL: "https://github.com/ossf/scorecard.git",
+			wantErr:  false,
+		},
+		{
+			name: "owner/repo clone form with .git suffix",
+			expected: Repo{
+				host:  "github.com",
+				owner: "ossf",
+				repo:  "scorecard",
+			},
+			inputURL: "ossf/scorecard.git",
+			wantErr:  false,
+		},
+		{
 			name: "Valid http address with trailing slash",
 			expected: Repo{
 				host:  "github.com",
@@ -119,7 +139,7 @@ func TestRepoURL_IsValid(t *testing.T) {
 				t.Errorf("repoURL.IsValid() error = %v, wantErr %v", err, tt.wantErr)
 			}
 			if !tt.wantErr && !cmp.Equal(tt.expected, r, cmp.AllowUnexported(Repo{})) {
-				t.Errorf("Got diff: %s", cmp.Diff(tt.expected, r))
+				t.Errorf("Got diff: %s", cmp.Diff(tt.expected, r, cmp.AllowUnexported(Repo{})))
 			}
 			if !cmp.Equal(r.Host(), tt.expected.host) {
 				t.Errorf("%s expected host: %s got host %s", tt.inputURL, tt.expected.host, r.Host())
