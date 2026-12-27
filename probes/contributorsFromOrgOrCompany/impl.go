@@ -17,8 +17,11 @@ package contributorsFromOrgOrCompany
 import (
 	"embed"
 	"fmt"
+	"slices"
+	"strings"
 
 	"github.com/ossf/scorecard/v5/checker"
+	"github.com/ossf/scorecard/v5/clients"
 	"github.com/ossf/scorecard/v5/finding"
 	"github.com/ossf/scorecard/v5/internal/checknames"
 	"github.com/ossf/scorecard/v5/internal/probes"
@@ -58,23 +61,9 @@ func Run(raw *checker.RawResults) ([]finding.Finding, string, error) {
 		return findings, Probe, nil
 	}
 
-	entities := make(map[string]bool)
+	matchedEntities := matchContributorEntities(users)
 
-	for _, user := range users {
-		if user.NumContributions < minContributionsPerUser {
-			continue
-		}
-
-		for _, org := range user.Organizations {
-			entities[org.Login] = true
-		}
-
-		for _, comp := range user.Companies {
-			entities[comp] = true
-		}
-	}
-
-	if len(entities) == 0 {
+	if len(matchedEntities) == 0 {
 		f, err := finding.NewWith(fs, Probe,
 			"No companies/organizations have contributed to the project.", nil,
 			finding.OutcomeFalse)
@@ -86,8 +75,7 @@ func Run(raw *checker.RawResults) ([]finding.Finding, string, error) {
 		return findings, Probe, nil
 	}
 
-	// Convert entities map to findings slice
-	for e := range entities {
+	for _, e := range matchedEntities {
 		f, err := finding.NewWith(fs, Probe,
 			fmt.Sprintf("%s contributor org/company found", e), nil,
 			finding.OutcomeTrue)
@@ -99,4 +87,113 @@ func Run(raw *checker.RawResults) ([]finding.Finding, string, error) {
 	}
 
 	return findings, Probe, nil
+}
+
+type contributor struct {
+	entities         map[string]string
+	numContributions int
+}
+
+// matchContributorEntities computes a maximum bipartite matching between
+// qualifying contributors and distinct organizations/companies so each
+// contributor can represent at most one organization or company.
+func matchContributorEntities(users []clients.User) []string {
+	displayNames := make(map[string]string)
+	userEntities := buildUserEntities(users, displayNames)
+
+	matchedUser := make(map[string]int)
+	for u := range userEntities {
+		visited := make(map[string]bool)
+		tryMatch(u, userEntities, visited, matchedUser)
+	}
+
+	matched := make([]string, 0, len(matchedUser))
+	for key := range matchedUser {
+		matched = append(matched, displayNames[key])
+	}
+	slices.Sort(matched)
+	return matched
+}
+
+func buildUserEntities(users []clients.User, displayNames map[string]string) [][]string {
+	var contributors []contributor
+	loginIndex := make(map[string]int)
+
+	for i := range users {
+		idx := len(contributors)
+		if users[i].Login != "" {
+			key := strings.ToLower(users[i].Login)
+			if existing, ok := loginIndex[key]; ok {
+				idx = existing
+			} else {
+				loginIndex[key] = idx
+			}
+		}
+		if idx == len(contributors) {
+			contributors = append(contributors, contributor{
+				entities: make(map[string]string),
+			})
+		}
+		contributors[idx].numContributions += users[i].NumContributions
+		addUserEntities(&users[i], contributors[idx].entities)
+	}
+
+	var userEntities [][]string
+	for i := range contributors {
+		if contributors[i].numContributions < minContributionsPerUser {
+			continue
+		}
+		if len(contributors[i].entities) == 0 {
+			continue
+		}
+		entities := make([]string, 0, len(contributors[i].entities))
+		for key, name := range contributors[i].entities {
+			entities = append(entities, key)
+			if prev, ok := displayNames[key]; !ok || name < prev {
+				displayNames[key] = name
+			}
+		}
+		slices.Sort(entities)
+		userEntities = append(userEntities, entities)
+	}
+	return userEntities
+}
+
+func addUserEntities(user *clients.User, entities map[string]string) {
+	for i := range user.Organizations {
+		addEntity(user.Organizations[i].Login, entities)
+	}
+	for _, comp := range user.Companies {
+		addEntity(comp, entities)
+	}
+}
+
+func addEntity(name string, entities map[string]string) {
+	if name == "" {
+		return
+	}
+	key := strings.ToLower(name)
+	if prev, ok := entities[key]; !ok || name < prev {
+		entities[key] = name
+	}
+}
+
+func tryMatch(
+	u int,
+	userEntities [][]string,
+	visited map[string]bool,
+	matchedUser map[string]int,
+) bool {
+	for _, entity := range userEntities[u] {
+		if visited[entity] {
+			continue
+		}
+		visited[entity] = true
+		prev, ok := matchedUser[entity]
+		if !ok || tryMatch(prev, userEntities, visited, matchedUser) {
+			matchedUser[entity] = u
+			return true
+		}
+	}
+	return false
 }
