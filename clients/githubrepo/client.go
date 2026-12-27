@@ -70,6 +70,7 @@ type Client struct {
 	git           *gitfile.Handler
 	ctx           context.Context
 	tarball       tarballHandler
+	contribStats  contributionStatsHandler
 	commitDepth   int
 	gitMode       bool
 }
@@ -138,6 +139,8 @@ func (client *Client) InitRepo(inputRepo clients.Repo, commitSHA string, commitD
 		// Init tarballHandler.
 		client.tarball.init(client.ctx, client.repo, commitSHA)
 	}
+
+	client.contribStats = contributionStatsHandler{}
 
 	// Setup GraphQL.
 	client.graphClient.init(client.ctx, client.repourl, client.commitDepth)

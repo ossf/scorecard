@@ -1,0 +1,44 @@
+# Copyright 2026 OpenSSF Scorecard Authors
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#      http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+
+id: hasDistributedHistoricalContributions
+lifecycle: experimental
+short: Determine whether at least two contributors account for half of historical commits.
+motivation: >
+  Concentration of historical contributions can help identify continuity risks.
+  It does not measure current maintainer availability.
+implementation: >
+  Uses default-branch commit totals and at most five ranked contributor aggregates.
+  Returns lowerBound and upperBound, with zero for insufficient evidence.
+  Also returns displayedContributors, displayedCommits, and totalCommits for the
+  reason, and a diagnostic for incomplete evidence. The finding message lists
+  name(count) entries until half the commits or five entries, followed by their
+  sum and the total.
+  Unidentified contributions are assigned to one assumed person for the lower
+  bound and separate people for the upper bound. Ranked omitted counts are bounded
+  by the last returned count. No recent-commit sample is used.
+outcome:
+  - True means the factor is at least two, possibly with bounds spanning score thresholds.
+  - False means the exact factor is one.
+  - NotAvailable means evidence is insufficient or bounds include both one and larger factors.
+remediation:
+  onOutcome: False
+  effort: High
+  text:
+    - Share project knowledge, review responsibility, and maintenance work with additional contributors.
+ecosystem:
+  languages:
+    - all
+  clients:
+    - github

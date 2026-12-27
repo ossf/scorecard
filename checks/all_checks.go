@@ -34,6 +34,7 @@ var registered = []struct {
 	{checkdef.CITests, CITests},
 	{checkdef.CodeReview, CodeReview},
 	{checkdef.Contributors, Contributors},
+	{checkdef.ContributorAbsenceFactor, ContributorAbsenceFactor},
 	{checkdef.DangerousWorkflow, DangerousWorkflow},
 	{checkdef.DependencyUpdateTool, DependencyUpdateTool},
 	{checkdef.Fuzzing, Fuzzing},
