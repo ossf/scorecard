@@ -162,8 +162,8 @@ Action
 
 To query pre-calculated scores of OSS projects, use the [REST API](https://api.scorecard.dev).
 Scores calculated from our [weekly scan](#public-data) omit the `CI-Tests`,
-`Contributors`, and `Dependency-Update-Tool` checks due to the API costs 
-associated with running them at scale.
+`Contributors`, `Dependency-Update-Tool`, and `Vulnerabilities` checks due to the
+API costs and run time associated with running them at scale.
 
 API results are cached with a CDN (thanks to [Fastly](https://www.fastly.com/) and their [Fast Forward](https://www.fastly.com/fast-forward) program). Results are purged from the CDN when new results are available, but if you notice issues with stale data, please open an issue.
 
