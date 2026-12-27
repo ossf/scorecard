@@ -17,6 +17,7 @@ package gitlabrepo
 import (
 	"net/http"
 	"testing"
+	"time"
 
 	"github.com/google/go-cmp/cmp"
 	gitlab "gitlab.com/gitlab-org/api/client-go"
@@ -132,5 +133,45 @@ func TestListRawCommits(t *testing.T) {
 				t.Errorf("listCommits() = %v, want %v", len(commits), cmp.Diff(len(commits), tt.want))
 			}
 		})
+	}
+}
+
+func TestZipUsesDiffHeadSHA(t *testing.T) {
+	t.Parallel()
+
+	committedDate := time.Date(
+		2024, time.January, 1, 0, 0, 0, 0, time.UTC,
+	)
+
+	data := graphqlData{}
+	data.Project.MergeRequests.Nodes = []graphqlMergeRequestNode{
+		{
+			IID:            "123",
+			MergeCommitSHA: "merge-commit-sha",
+			DiffHeadSHA:    "diff-head-sha",
+		},
+	}
+
+	commitsRaw := []*gitlab.Commit{
+		{
+			ID:            "merge-commit-sha",
+			CommittedDate: &committedDate,
+		},
+	}
+
+	got := (&commitsHandler{}).zip(commitsRaw, data)
+
+	if len(got) != 1 {
+		t.Fatalf("zip() returned %d commits, want 1", len(got))
+	}
+
+	mr := got[0].AssociatedMergeRequest
+
+	if mr.Number != 123 {
+		t.Errorf("MergeRequest Number = %d, want 123", mr.Number)
+	}
+
+	if mr.HeadSHA != "diff-head-sha" {
+		t.Errorf("HeadSHA = %q, want %q", mr.HeadSHA, "diff-head-sha")
 	}
 }
