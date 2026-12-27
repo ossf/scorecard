@@ -19,6 +19,7 @@ import (
 	"fmt"
 	"log"
 	"os"
+	"sort"
 	"strings"
 
 	"go.yaml.in/yaml/v3"
@@ -140,82 +141,103 @@ func parseFromYAML(b []byte) (*ScorecardPolicy, error) {
 	return &retPolicy, nil
 }
 
-// GetEnabled returns the list of enabled checks.
+// SkippedCheck is a selected check that does not support the repository
+// type being scanned.
+type SkippedCheck struct {
+	// Name is the registered check name.
+	Name string
+	// RepoType is the type of the scanned repository.
+	RepoType clients.RepoType
+}
+
+// GetEnabled returns the list of enabled checks. Checks that do not support
+// repoType are left out; use GetEnabledWithSkipped to learn which.
 func GetEnabled(
 	sp *ScorecardPolicy,
 	argsChecks []string,
 	requiredRequestTypes []checker.RequestType,
 	repoType clients.RepoType,
 ) (checker.CheckNameToFnMap, error) {
-	enabledChecks := checker.CheckNameToFnMap{}
+	enabledChecks, _, err := GetEnabledWithSkipped(sp, argsChecks, requiredRequestTypes, repoType)
+	return enabledChecks, err
+}
 
-	// Build a case-insensitive repo-type lookup map once, only when needed.
-	var repoTypeLookup map[string][]string
-	if repoType != "" {
-		if d, err := docs.Read(); err == nil {
-			repoTypeLookup = make(map[string][]string)
-			for _, c := range d.GetChecks() {
-				repoTypeLookup[strings.ToLower(c.GetName())] = c.GetSupportedRepoTypes()
-			}
+// GetEnabledWithSkipped returns the enabled checks and, sorted by name, the
+// selected checks that were not enabled because they do not support repoType.
+// Checks that do not support a required request type are not reported.
+func GetEnabledWithSkipped(
+	sp *ScorecardPolicy,
+	argsChecks []string,
+	requiredRequestTypes []checker.RequestType,
+	repoType clients.RepoType,
+) (checker.CheckNameToFnMap, []SkippedCheck, error) {
+	// Checks named with --checks must support the required request types;
+	// checks from a policy file or the defaults are skipped when they don't.
+	explicit := len(argsChecks) != 0
+	var candidates []string
+	switch {
+	case explicit:
+		candidates = argsChecks
+	case sp != nil:
+		for checkName := range sp.GetPolicies() {
+			candidates = append(candidates, checkName)
+		}
+	default:
+		for checkName := range checks.GetAll() {
+			candidates = append(candidates, checkName)
 		}
 	}
 
-	switch {
-	case len(argsChecks) != 0:
-		// Populate checks to run with the `--repo` CLI argument.
-		for _, checkName := range argsChecks {
-			if !isSupportedCheck(checkName, requiredRequestTypes) {
-				return enabledChecks,
-					sce.WithMessage(sce.ErrScorecardInternal,
-						fmt.Sprintf("Unsupported RequestType %s by check: %s",
-							fmt.Sprint(requiredRequestTypes), checkName))
-			}
-			if !isSupportedRepoType(repoTypeLookup, checkName, repoType) {
+	repoTypeLookup := buildRepoTypeLookup(repoType)
+	enabledChecks := checker.CheckNameToFnMap{}
+	skipped := map[string]SkippedCheck{}
+	for _, checkName := range candidates {
+		if !isSupportedCheck(checkName, requiredRequestTypes) {
+			if !explicit {
 				continue
 			}
-			if !enableCheck(checkName, &enabledChecks) {
-				return enabledChecks,
-					sce.WithMessage(sce.ErrScorecardInternal, fmt.Sprintf("invalid check: %s", checkName))
-			}
+			return enabledChecks, nil,
+				sce.WithMessage(sce.ErrScorecardInternal,
+					fmt.Sprintf("Unsupported RequestType %s by check: %s",
+						fmt.Sprint(requiredRequestTypes), checkName))
 		}
-	case sp != nil:
-		// Populate checks to run with policy file.
-		for checkName := range sp.GetPolicies() {
-			if !isSupportedCheck(checkName, requiredRequestTypes) {
-				continue
+		if !isSupportedRepoType(repoTypeLookup, checkName, repoType) {
+			if name, ok := registeredCheckName(checkName); ok {
+				skipped[name] = SkippedCheck{Name: name, RepoType: repoType}
 			}
-			if !isSupportedRepoType(repoTypeLookup, checkName, repoType) {
-				continue
-			}
-
-			if !enableCheck(checkName, &enabledChecks) {
-				return enabledChecks,
-					sce.WithMessage(sce.ErrScorecardInternal, fmt.Sprintf("invalid check: %s", checkName))
-			}
+			continue
 		}
-	default:
-		// Enable all checks that are supported.
-		for checkName := range checks.GetAll() {
-			if !isSupportedCheck(checkName, requiredRequestTypes) {
-				continue
-			}
-			if !isSupportedRepoType(repoTypeLookup, checkName, repoType) {
-				continue
-			}
-			if !enableCheck(checkName, &enabledChecks) {
-				return enabledChecks,
-					sce.WithMessage(sce.ErrScorecardInternal, fmt.Sprintf("invalid check: %s", checkName))
-			}
+		if !enableCheck(checkName, &enabledChecks) {
+			return enabledChecks, nil,
+				sce.WithMessage(sce.ErrScorecardInternal, fmt.Sprintf("invalid check: %s", checkName))
 		}
 	}
 
 	// If a policy was passed as argument, ensure all checks
 	// to run have a corresponding policy.
 	if sp != nil && !checksHavePolicies(sp, enabledChecks) {
-		return enabledChecks, sce.WithMessage(sce.ErrScorecardInternal, "checks don't have policies")
+		return enabledChecks, nil, sce.WithMessage(sce.ErrScorecardInternal, "checks don't have policies")
 	}
 
-	return enabledChecks, nil
+	return enabledChecks, sortedSkipped(skipped), nil
+}
+
+// buildRepoTypeLookup maps lowercased check names to their documented
+// repository types. It returns nil when repoType is empty or the
+// documentation can't be read, which makes every check supported.
+func buildRepoTypeLookup(repoType clients.RepoType) map[string][]string {
+	if repoType == "" {
+		return nil
+	}
+	d, err := docs.Read()
+	if err != nil {
+		return nil
+	}
+	lookup := make(map[string][]string)
+	for _, c := range d.GetChecks() {
+		lookup[strings.ToLower(c.GetName())] = c.GetSupportedRepoTypes()
+	}
+	return lookup
 }
 
 func checksHavePolicies(sp *ScorecardPolicy, enabledChecks checker.CheckNameToFnMap) bool {
@@ -268,4 +290,27 @@ func enableCheck(checkName string, enabledChecks *checker.CheckNameToFnMap) bool
 		}
 	}
 	return false
+}
+
+func sortedSkipped(skipped map[string]SkippedCheck) []SkippedCheck {
+	if len(skipped) == 0 {
+		return nil
+	}
+	ret := make([]SkippedCheck, 0, len(skipped))
+	for _, s := range skipped {
+		ret = append(ret, s)
+	}
+	sort.Slice(ret, func(i, j int) bool { return ret[i].Name < ret[j].Name })
+	return ret
+}
+
+// registeredCheckName returns the registered name matching checkName
+// case-insensitively.
+func registeredCheckName(checkName string) (string, bool) {
+	for key := range checks.GetAllWithExperimental() {
+		if strings.EqualFold(key, checkName) {
+			return key, true
+		}
+	}
+	return "", false
 }

@@ -90,6 +90,7 @@ func runScorecard(ctx context.Context,
 	commitSHA string,
 	commitDepth int,
 	checksToRun checker.CheckNameToFnMap,
+	skippedChecks []policy.SkippedCheck,
 	probesToRun []string,
 	repoClient clients.RepoClient,
 	ossFuzzRepoClient clients.RepoClient,
@@ -193,6 +194,10 @@ func runScorecard(ctx context.Context,
 	for result := range resultsCh {
 		ret.Checks = append(ret.Checks, result)
 		ret.Findings = append(ret.Findings, result.Findings...)
+	}
+	for _, s := range skippedChecks {
+		ret.Checks = append(ret.Checks, checker.CreateInconclusiveResult(s.Name,
+			fmt.Sprintf("check is not supported on %s repositories", s.RepoType)))
 	}
 	return ret, nil
 }
@@ -425,11 +430,11 @@ func Run(ctx context.Context, repo clients.Repo, opts ...Option) (Result, error)
 		requiredRequestTypes = append(requiredRequestTypes, checker.CommitBased)
 	}
 
-	checksToRun, err := policy.GetEnabled(nil, c.checks, requiredRequestTypes, repo.Type())
+	checksToRun, skippedChecks, err := policy.GetEnabledWithSkipped(nil, c.checks, requiredRequestTypes, repo.Type())
 	if err != nil {
 		return Result{}, fmt.Errorf("getting enabled checks: %w", err)
 	}
 
-	return runScorecard(ctx, repo, c.commit, c.commitDepth, checksToRun, c.probes,
+	return runScorecard(ctx, repo, c.commit, c.commitDepth, checksToRun, skippedChecks, c.probes,
 		c.client, c.ossfuzzClient, c.ciiClient, c.vulnClient, c.projectClient)
 }
