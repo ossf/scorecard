@@ -107,19 +107,34 @@ func (handler *checkrunsHandler) setup() error {
 		// TODO(#2224):
 		// sast and ci checks causes cache miss if commits dont match number of check runs.
 		// paging for this needs to be implemented if using higher than 100 --number-of-commits
-		if handler.commitDepth > 99 {
-			vars["commitsToAnalyze"] = githubv4.Int(99)
+		commitsRequested := githubv4.Int(handler.commitDepth)
+		if commitsRequested > 99 {
+			commitsRequested = 99
 		}
-		if err := handler.graphClient.Query(handler.ctx, handler.checkData, vars); err != nil {
-			// quit early without setting crsErrSetup for "Resource not accessible by integration" error
-			// for whatever reason, this check doesn't work with a GITHUB_TOKEN, only a PAT
-			if strings.Contains(err.Error(), "Resource not accessible by integration") {
+		var retries int
+		for {
+			vars["commitsToAnalyze"] = commitsRequested
+			data := new(checkRunsGraphqlData)
+			if err := handler.graphClient.Query(handler.ctx, data, vars); err != nil {
+				// 502 usually indicates a timeout from requesting too much data;
+				// halve the requested commit window and retry before failing.
+				if isRetryableBadGateway(handler.ctx, err, retries) {
+					retries++
+					commitsRequested = halveCommitLimit(commitsRequested)
+					continue
+				}
+				// quit early without setting crsErrSetup for "Resource not accessible by integration" error
+				// for whatever reason, this check doesn't work with a GITHUB_TOKEN, only a PAT
+				if strings.Contains(err.Error(), "Resource not accessible by integration") {
+					return
+				}
+				handler.errSetup = err
 				return
 			}
-			handler.errSetup = err
+			handler.checkData = data
+			handler.checkRunsByRef = parseCheckRuns(handler.checkData)
 			return
 		}
-		handler.checkRunsByRef = parseCheckRuns(handler.checkData)
 	})
 	return handler.errSetup
 }
