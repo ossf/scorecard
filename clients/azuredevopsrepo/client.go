@@ -285,8 +285,14 @@ func CreateAzureDevOpsClient(ctx context.Context, repo clients.Repo) (*Client, e
 }
 
 func CreateAzureDevOpsClientWithToken(ctx context.Context, token string, repo clients.Repo) (*Client, error) {
+	return newClient(ctx, token, "https://"+repo.Host(), strings.Split(repo.Path(), "/")[0])
+}
+
+// newClient returns a client for an organization on the Azure DevOps
+// instance at baseURL, such as https://dev.azure.com.
+func newClient(ctx context.Context, token, baseURL, organization string) (*Client, error) {
 	// https://dev.azure.com/<org>
-	url := "https://" + repo.Host() + "/" + strings.Split(repo.Path(), "/")[0]
+	url := baseURL + "/" + organization
 	connection := azuredevops.NewPatConnection(url, token)
 
 	client := azuredevops.NewClient(connection, url)
@@ -370,7 +376,8 @@ func CreateAzureDevOpsClientWithToken(ctx context.Context, token string, repo cl
 			workItemsClient: workItemsClient,
 		},
 		zip: &zipHandler{
-			client: client,
+			client:  client,
+			baseURL: baseURL,
 		},
 	}, nil
 }
