@@ -34,6 +34,15 @@ func testNeeds() map[string][]Capability {
 	}
 }
 
+// withGap returns t with gap text for check.
+func withGap(t Type, check, gap string) Type {
+	if t.Gaps == nil {
+		t.Gaps = map[string]string{}
+	}
+	t.Gaps[check] = gap
+	return t
+}
+
 func TestValidate(t *testing.T) {
 	t.Parallel()
 	gitlab := func(signed, dangerous Status) Type {
@@ -65,7 +74,7 @@ func TestValidate(t *testing.T) {
 		},
 		{
 			name: "concept missing on the forge",
-			decl: Declarations{gitlab(NotSupported, RunsWithGaps)},
+			decl: Declarations{withGap(gitlab(NotSupported, RunsWithGaps), checknames.DangerousWorkflow, "Gap.")},
 			wants: []string{
 				"invalid check support declaration: Dangerous-Workflow has status \"runs with documented gaps\" " +
 					"on GitLab but needs GitHub Actions workflows, which GitLab does not declare",
@@ -108,6 +117,46 @@ func TestValidate(t *testing.T) {
 			},
 		},
 		{
+			name: "runs with documented gaps and gap text",
+			decl: Declarations{withGap(gitlab(NotSupported, NotApplicable), checknames.SignedReleases, "Gap.")},
+			wants: []string{
+				"invalid check support declaration: Signed-Releases has gap text on GitLab but status \"not supported\"",
+			},
+		},
+		{
+			name: "runs with documented gaps without gap text",
+			decl: Declarations{func() Type {
+				g := gitlab(NotSupported, NotApplicable)
+				g.Capabilities = append(g.Capabilities, GitHubActions)
+				g.Status[checknames.DangerousWorkflow] = RunsWithGaps
+				return g
+			}()},
+			wants: []string{
+				"invalid check support declaration: Dangerous-Workflow has status \"runs with documented gaps\" " +
+					"on GitLab but no gap text",
+			},
+		},
+		{
+			name: "blank gap text",
+			decl: Declarations{func() Type {
+				g := withGap(gitlab(NotSupported, NotApplicable), checknames.DangerousWorkflow, " \n")
+				g.Capabilities = append(g.Capabilities, GitHubActions)
+				g.Status[checknames.DangerousWorkflow] = RunsWithGaps
+				return g
+			}()},
+			wants: []string{
+				"invalid check support declaration: Dangerous-Workflow has status \"runs with documented gaps\" " +
+					"on GitLab but no gap text",
+			},
+		},
+		{
+			name: "gap text for an unregistered check",
+			decl: Declarations{withGap(gitlab(NotSupported, NotApplicable), "Not-A-Check", "Gap.")},
+			wants: []string{
+				"invalid check support declaration: GitLab has gap text for unregistered check Not-A-Check",
+			},
+		},
+		{
 			name: "type declared twice",
 			decl: Declarations{gitlab(NotSupported, NotApplicable), gitlab(NotSupported, NotApplicable)},
 			wants: []string{
@@ -144,6 +193,7 @@ func TestStatus(t *testing.T) {
 		wantOK   bool
 	}{
 		{name: "declared", repoType: clients.RepoTypeGitLab, check: "SBOM", want: Runs, wantOK: true},
+		{name: "runs with documented gaps", repoType: clients.RepoTypeGitLab, check: "License", want: RunsWithGaps, wantOK: true},
 		{name: "case-insensitive", repoType: clients.RepoTypeGitLab, check: "signed-releases", want: NotSupported, wantOK: true},
 		{name: "unknown check", repoType: clients.RepoTypeGitHub, check: "Not-A-Check"},
 		{name: "unknown type", repoType: "Forgejo", check: "License"},

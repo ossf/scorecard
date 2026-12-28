@@ -19,6 +19,12 @@ import (
 	"github.com/ossf/scorecard/v5/internal/checknames"
 )
 
+// gitLabNotValidated is the gap text for checks that run on GitLab but
+// whose results there were never validated.
+const gitLabNotValidated = "This check runs on GitLab, but its results on GitLab " +
+	"have not been validated yet. See " +
+	"[#3067](https://github.com/ossf/scorecard/issues/3067)."
+
 // declarations lists the repository types in the order checks.yaml names
 // them. A check that doesn't run on a type is not applicable when the
 // platform lacks what the check examines, and not supported otherwise.
@@ -68,24 +74,33 @@ var declarations = Declarations{
 		Status: map[string]Status{
 			checknames.BinaryArtifacts:      Runs,
 			checknames.BranchProtection:     Runs,
-			checknames.CIIBestPractices:     Runs,
+			checknames.CIIBestPractices:     RunsWithGaps,
 			checknames.CITests:              Runs,
 			checknames.CodeReview:           Runs,
 			checknames.Contributors:         NotSupported,
 			checknames.DangerousWorkflow:    NotApplicable,
 			checknames.DependencyUpdateTool: Runs,
-			checknames.Fuzzing:              Runs,
-			checknames.License:              Runs,
-			checknames.Maintained:           Runs,
+			checknames.Fuzzing:              RunsWithGaps,
+			checknames.License:              RunsWithGaps,
+			checknames.Maintained:           RunsWithGaps,
 			checknames.Packaging:            NotSupported,
-			checknames.PinnedDependencies:   Runs,
+			checknames.PinnedDependencies:   RunsWithGaps,
 			checknames.SAST:                 NotSupported,
 			checknames.SBOM:                 Runs,
-			checknames.SecurityPolicy:       Runs,
+			checknames.SecurityPolicy:       RunsWithGaps,
 			checknames.SignedReleases:       NotSupported,
 			checknames.TokenPermissions:     NotApplicable,
-			checknames.Vulnerabilities:      Runs,
+			checknames.Vulnerabilities:      RunsWithGaps,
 			checknames.Webhooks:             NotSupported,
+		},
+		Gaps: map[string]string{
+			checknames.CIIBestPractices:   gitLabNotValidated,
+			checknames.Fuzzing:            gitLabNotValidated,
+			checknames.License:            gitLabNotValidated,
+			checknames.Maintained:         gitLabNotValidated,
+			checknames.PinnedDependencies: gitLabNotValidated,
+			checknames.SecurityPolicy:     gitLabNotValidated,
+			checknames.Vulnerabilities:    gitLabNotValidated,
 		},
 	},
 	{

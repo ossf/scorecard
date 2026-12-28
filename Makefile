@@ -137,6 +137,8 @@ generate-docs: docs/checks.md docs/checks/internal/checks.yaml docs/checks/inter
 		docs/probes.md $(PROBE_DEFINITION_FILES) docs/probes/internal/generate/*.go
 	# Generating the per-type status in checks.yaml
 	go run ./docs/checks/internal/generate/main.go -repos docs/checks/internal/checks.yaml
+	# Generating the per-type status columns of the README check table
+	go run ./docs/checks/internal/generate/main.go -readme README.md
 	$(MAKE) validate-docs
 	# Generating checks.md
 	go run ./docs/checks/internal/generate/main.go docs/checks.md
@@ -158,8 +160,8 @@ validate-gemara: | $(CUE)
 	echo "$(GEMARA_FIXTURE) is a valid Gemara $(GEMARA_VERSION) Evaluation Log"
 
 validate-docs: docs/checks/internal/generate/main.go
-	# Validating checks.yaml
-	go run ./docs/checks/internal/validate/main.go
+	# Validating checks.yaml and the README check table
+	go run ./docs/checks/internal/validate/main.go -readme README.md
 
 setup-probe:
 	go run ./probes/internal/scripts/setup.go $(probeName)
