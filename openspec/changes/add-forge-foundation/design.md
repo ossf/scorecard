@@ -92,8 +92,11 @@ host matcher, because the `--local` flag selects them.
 in `pkg/scorecard/scorecard.go`, and `cmd/internal/scdiff` all call the
 registry. The Packaging collector switch
 (`internal/checkdef/definitions.go:154-201`) becomes a per-forge
-collector the registry entry supplies, so a forge without one gets the
-not-supported status rather than empty data.
+choice: each registry entry claims its default client type and names
+its collector, and `internal/checkdef` maps the name to the function,
+since `checker` imports the registry and the registry can't import
+`checker`. With section 2's statuses, a forge without a collector gets
+the not-supported status rather than empty data.
 
 ### 2. Capabilities and check status
 
