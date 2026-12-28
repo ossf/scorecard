@@ -476,8 +476,8 @@ For an example of using Scorecard in GitLab CI/CD, see [here](https://gitlab.com
 
 ###### Self Hosted Editions
 While we focus on GitLab.com support, Scorecard also works with self-hosted GitLab installations.
-If your platform is hosted at a subdomain (e.g. `gitlab.foo.com`), Scorecard should work out of the box.
-If your platform is hosted at some slug (e.g. `foo.com/bar/`), you will need to set the `GL_HOST` environment variable.
+If your instance's host contains `gitlab.` (e.g. `gitlab.foo.com`), Scorecard works out of the box.
+Otherwise, set the `GL_HOST` environment variable to your instance, including any path (e.g. `foo.com/bar`); Scorecard doesn't probe unknown hosts.
 `GITLAB_AUTH_TOKEN` is sent only to the `GL_HOST` instance, or to GitLab.com when `GL_HOST` is unset.
 Other instances are scanned without it, so set `GL_HOST` to scan private projects on a self-hosted instance.
 
