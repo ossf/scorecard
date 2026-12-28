@@ -28,14 +28,12 @@ import (
 
 	"github.com/ossf/scorecard/v5/checker"
 	"github.com/ossf/scorecard/v5/clients"
-	"github.com/ossf/scorecard/v5/clients/azuredevopsrepo"
-	"github.com/ossf/scorecard/v5/clients/githubrepo"
-	"github.com/ossf/scorecard/v5/clients/gitlabrepo"
 	"github.com/ossf/scorecard/v5/clients/localdir"
 	"github.com/ossf/scorecard/v5/clients/ossfuzz"
 	"github.com/ossf/scorecard/v5/config"
 	sce "github.com/ossf/scorecard/v5/errors"
 	"github.com/ossf/scorecard/v5/finding"
+	"github.com/ossf/scorecard/v5/internal/forge"
 	"github.com/ossf/scorecard/v5/internal/packageclient"
 	proberegistration "github.com/ossf/scorecard/v5/internal/probes"
 	sclog "github.com/ossf/scorecard/v5/log"
@@ -398,30 +396,15 @@ func Run(ctx context.Context, repo clients.Repo, opts ...Option) (Result, error)
 		if c.client == nil {
 			c.client = localdir.CreateLocalDirClient(ctx, logger)
 		}
-	case *githubrepo.Repo:
+	default:
 		if c.client == nil {
-			var opts []githubrepo.Option
-			if c.gitMode {
-				opts = append(opts, githubrepo.WithFileModeGit())
-			}
-			client, err := githubrepo.NewRepoClient(ctx, opts...)
+			entry, err := forge.ForType(repo.Type())
 			if err != nil {
-				return Result{}, fmt.Errorf("creating github client: %w", err)
+				return Result{}, fmt.Errorf("creating repo client: %w", err)
 			}
-			c.client = client
-		}
-	case *gitlabrepo.Repo:
-		if c.client == nil {
-			c.client, err = gitlabrepo.CreateGitlabClient(ctx, repo.Host())
+			c.client, err = entry.NewClient(ctx, repo, forge.ClientOptions{GitMode: c.gitMode})
 			if err != nil {
-				return Result{}, fmt.Errorf("creating gitlab client: %w", err)
-			}
-		}
-	case *azuredevopsrepo.Repo:
-		if c.client == nil {
-			c.client, err = azuredevopsrepo.CreateAzureDevOpsClient(ctx, repo)
-			if err != nil {
-				return Result{}, fmt.Errorf("creating azure devops client: %w", err)
+				return Result{}, fmt.Errorf("creating %s client: %w", entry.Name, err)
 			}
 		}
 	}
