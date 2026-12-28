@@ -19,10 +19,12 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"log"
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
@@ -240,5 +242,53 @@ func Test_setup_empty_repo(t *testing.T) {
 				t.Errorf("wanted log: %t, log: %q", tt.wantLog, buf.String())
 			}
 		})
+	}
+}
+
+func TestLocalPathHoldsOnlyListedFiles(t *testing.T) {
+	t.Parallel()
+	archive, err := os.ReadFile("testdata/basic.tar.gz")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if _, err := w.Write(archive); err != nil {
+			t.Error(err)
+		}
+	}))
+	t.Cleanup(ts.Close)
+
+	h := tarballHandler{httpClient: ts.Client()}
+	name := "repo"
+	archiveURL := ts.URL + "/{archive_format}"
+	h.init(t.Context(), &github.Repository{Name: &name, ArchiveURL: &archiveURL}, clients.HeadSHA)
+	t.Cleanup(func() {
+		if err := h.cleanup(); err != nil {
+			t.Error(err)
+		}
+	})
+
+	listed, err := h.listFiles(func(string) (bool, error) { return true, nil })
+	if err != nil {
+		t.Fatal(err)
+	}
+	path, err := h.getLocalPath()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var onDisk []string
+	err = filepath.WalkDir(path, func(p string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() {
+			return err
+		}
+		rel, err := filepath.Rel(path, p)
+		onDisk = append(onDisk, filepath.ToSlash(rel))
+		return err
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if diff := cmp.Diff(listed, onDisk, cmpopts.SortSlices(isSortedString)); diff != "" {
+		t.Errorf("files in the local path differ from the listed files (-listed +on disk):\n%s", diff)
 	}
 }
