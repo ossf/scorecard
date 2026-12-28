@@ -17,6 +17,7 @@ package policy
 import (
 	"errors"
 	"os"
+	"strings"
 	"testing"
 
 	"github.com/google/go-cmp/cmp"
@@ -237,6 +238,54 @@ func TestIsSupportedCheck(t *testing.T) {
 	// Additional test cases can be added to cover more scenarios
 }
 
+func TestRequestTypeName(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name    string
+		want    string
+		reqType checker.RequestType
+	}{
+		{name: "file based", reqType: checker.FileBased, want: "file-based"},
+		{name: "commit based", reqType: checker.CommitBased, want: "commit-based"},
+		{name: "unknown request type", reqType: checker.RequestType(99), want: "request type 99"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			got := requestTypeName(tt.reqType)
+			if got != tt.want {
+				t.Errorf("requestTypeName(%v) = %q, want %q", tt.reqType, got, tt.want)
+			}
+		})
+	}
+}
+
+func TestJoinRequestTypes(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name  string
+		want  string
+		types []checker.RequestType
+	}{
+		{name: "empty", types: []checker.RequestType{}, want: ""},
+		{name: "single file based", types: []checker.RequestType{checker.FileBased}, want: "file-based"},
+		{name: "multiple types", types: []checker.RequestType{checker.FileBased, checker.CommitBased}, want: "file-based and commit-based"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			got := joinRequestTypes(tt.types)
+			if got != tt.want {
+				t.Errorf("joinRequestTypes(%v) = %q, want %q", tt.types, got, tt.want)
+			}
+		})
+	}
+}
+
 func TestParseFromFile(t *testing.T) {
 	t.Parallel()
 
@@ -316,6 +365,7 @@ func TestGetEnabled(t *testing.T) {
 		repoType              clients.RepoType
 		expectedEnabledChecks int
 		expectedError         bool
+		wantErrContains       string
 	}{
 		{
 			name:                  "checks limited to those specified by checks arg",
@@ -332,6 +382,42 @@ func TestGetEnabled(t *testing.T) {
 			repoType:              clients.RepoTypeGitHub,
 			expectedEnabledChecks: 1,
 			expectedError:         true,
+			wantErrContains:       `"UnsupportedCheck" is not a known check`,
+		},
+		{
+			name:                  "unknown check name is reported as such",
+			argsChecks:            []string{"InvalidCheck"},
+			requiredRequestTypes:  []checker.RequestType{checker.FileBased},
+			repoType:              clients.RepoTypeGitHub,
+			expectedEnabledChecks: 0,
+			expectedError:         true,
+			wantErrContains:       `"InvalidCheck" is not a known check`,
+		},
+		{
+			name:                  "wrong casing is reported as a spelling problem",
+			argsChecks:            []string{"license"},
+			requiredRequestTypes:  []checker.RequestType{checker.FileBased},
+			repoType:              clients.RepoTypeGitHub,
+			expectedEnabledChecks: 0,
+			expectedError:         true,
+			wantErrContains:       `"license" must be written "License"`,
+		},
+		{
+			name:                  "check without the required request type is reported as such",
+			argsChecks:            []string{"Code-Review"},
+			requiredRequestTypes:  []checker.RequestType{checker.FileBased},
+			repoType:              clients.RepoTypeGitHub,
+			expectedEnabledChecks: 0,
+			expectedError:         true,
+			wantErrContains:       `"Code-Review" does not support file-based data`,
+		},
+		{
+			name:                  "wrong casing still resolves when no request type is required",
+			argsChecks:            []string{"code-review"},
+			requiredRequestTypes:  []checker.RequestType{},
+			repoType:              clients.RepoTypeGitHub,
+			expectedEnabledChecks: 1,
+			expectedError:         false,
 		},
 		{
 			name:                  "request types limit enabled checks",
@@ -401,6 +487,9 @@ func TestGetEnabled(t *testing.T) {
 				t.Errorf("Expected an error, but got none")
 			} else if !tt.expectedError && err != nil {
 				t.Errorf("Unexpected error: %v", err)
+			}
+			if tt.wantErrContains != "" && err != nil && !strings.Contains(err.Error(), tt.wantErrContains) {
+				t.Errorf("Unexpected error message: got %q, want it to contain %q", err.Error(), tt.wantErrContains)
 			}
 		})
 	}
