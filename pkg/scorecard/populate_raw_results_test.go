@@ -18,7 +18,9 @@ import (
 	"context"
 	"errors"
 	"io"
+	"maps"
 	"os"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -67,6 +69,20 @@ import (
 // errors surface.
 
 var errCollect = errors.New("collect failed")
+
+// populateRaw runs populateRawResults and returns its error, or the collection
+// failures joined in check name order.
+func populateRaw(req *checker.CheckRequest, probes []string, ret *Result) error {
+	failed, err := populateRawResults(req, probes, ret)
+	if err != nil {
+		return err
+	}
+	var errs []error
+	for _, name := range slices.Sorted(maps.Keys(failed)) {
+		errs = append(errs, failed[name])
+	}
+	return errors.Join(errs...)
+}
 
 var maintainedProbes = []string{
 	archived.Probe,
@@ -140,7 +156,7 @@ func TestPopulateRawResults_Maintained(t *testing.T) {
 
 	req := &checker.CheckRequest{RepoClient: mockRepoClient}
 	var ret Result
-	if err := populateRawResults(req, maintainedProbes, &ret); err != nil {
+	if err := populateRaw(req, maintainedProbes, &ret); err != nil {
 		t.Fatalf("populateRawResults: %v", err)
 	}
 
@@ -176,7 +192,7 @@ func TestPopulateRawResults_CITests(t *testing.T) {
 
 	req := &checker.CheckRequest{RepoClient: mockRepoClient}
 	var ret Result
-	if err := populateRawResults(req, []string{testsRunInCI.Probe}, &ret); err != nil {
+	if err := populateRaw(req, []string{testsRunInCI.Probe}, &ret); err != nil {
 		t.Fatalf("populateRawResults: %v", err)
 	}
 
@@ -218,7 +234,7 @@ func TestPopulateRawResults_CollectsEachCheckOnce(t *testing.T) {
 	}
 	req := &checker.CheckRequest{RepoClient: mockRepoClient}
 	var ret Result
-	if err := populateRawResults(req, probesToRun, &ret); err != nil {
+	if err := populateRaw(req, probesToRun, &ret); err != nil {
 		t.Fatalf("populateRawResults: %v", err)
 	}
 
@@ -249,12 +265,12 @@ func TestPopulateRawResults_Errors(t *testing.T) {
 			wantSCEType: sce.ErrScorecardInternal,
 		},
 		{
-			name:   "Maintained collector error stops collection",
-			probes: append([]string{archived.Probe}, testsRunInCI.Probe),
+			name:   "Maintained collector error",
+			probes: []string{archived.Probe},
 			expect: func(m *mockrepo.MockRepoClient) {
 				m.EXPECT().IsArchived().Return(false, nil)
 				m.EXPECT().ListCommits().Return(nil, errCollect)
-				// No ListIssues, GetCreatedAt, or CI-Tests calls follow.
+				// No ListIssues or GetCreatedAt calls follow.
 			},
 			wantErr:     "internal error: collect failed",
 			wantSCEType: sce.ErrScorecardInternal,
@@ -288,7 +304,7 @@ func TestPopulateRawResults_Errors(t *testing.T) {
 
 			req := &checker.CheckRequest{RepoClient: mockRepoClient}
 			var ret Result
-			err := populateRawResults(req, tt.probes, &ret)
+			err := populateRaw(req, tt.probes, &ret)
 			if err == nil {
 				t.Fatalf("populateRawResults: want error %q, got nil", tt.wantErr)
 			}
@@ -740,7 +756,7 @@ func TestPopulateRawResults_EachCheck(t *testing.T) {
 			m, req := newRawDataRequest(t, &ret)
 			tt.expect(m)
 
-			if err := populateRawResults(req, []string{tt.probe}, &ret); err != nil {
+			if err := populateRaw(req, []string{tt.probe}, &ret); err != nil {
 				t.Fatalf("populateRawResults: %v", err)
 			}
 			if diff := cmp.Diff(tt.want, ret.RawResults); diff != "" {
@@ -913,7 +929,7 @@ func TestPopulateRawResults_EachCheckError(t *testing.T) {
 			m, req := newRawDataRequest(t, &ret)
 			tt.expect(m)
 
-			err := populateRawResults(req, []string{tt.probe}, &ret)
+			err := populateRaw(req, []string{tt.probe}, &ret)
 			if err == nil {
 				t.Fatalf("populateRawResults: want error %q, got nil", tt.wantErr)
 			}

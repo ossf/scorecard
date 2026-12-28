@@ -21,6 +21,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"slices"
 	"sort"
 	"strings"
 
@@ -37,6 +38,7 @@ import (
 	orgpkg "github.com/ossf/scorecard/v5/cmd/internal/org"
 	pmc "github.com/ossf/scorecard/v5/cmd/internal/packagemanager"
 	docs "github.com/ossf/scorecard/v5/docs/checks"
+	"github.com/ossf/scorecard/v5/finding"
 	sclog "github.com/ossf/scorecard/v5/log"
 	"github.com/ossf/scorecard/v5/options"
 	"github.com/ossf/scorecard/v5/pkg/scorecard"
@@ -234,6 +236,11 @@ func processRepos(
 				break
 			}
 		}
+		// Probe mode has no checks. A probe that could not run is reported
+		// as a finding with an error outcome, which also counts.
+		if len(res.Checks) == 0 && hasErrorFinding(res.Findings) {
+			sawRuntimeErr = true
+		}
 	}
 
 	if sawRuntimeErr {
@@ -244,6 +251,12 @@ func processRepos(
 	}
 
 	return errors.Join(errs...)
+}
+
+func hasErrorFinding(findings []finding.Finding) bool {
+	return slices.ContainsFunc(findings, func(f finding.Finding) bool {
+		return f.Outcome == finding.OutcomeError
+	})
 }
 
 func printProbeStart(repo string, enabledProbes []string) {
