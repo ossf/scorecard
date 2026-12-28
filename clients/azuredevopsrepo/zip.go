@@ -46,11 +46,14 @@ var (
 )
 
 type zipHandler struct {
-	client      *azuredevops.Client
-	errSetup    error
-	once        *sync.Once
-	ctx         context.Context
-	repourl     *Repo
+	client   *azuredevops.Client
+	errSetup error
+	once     *sync.Once
+	ctx      context.Context
+	repourl  *Repo
+	// baseURL is the Azure DevOps instance the archive is downloaded
+	// from, such as https://dev.azure.com.
+	baseURL     string
 	tempDir     string
 	tempZipFile string
 	files       []string
@@ -97,8 +100,8 @@ func (z *zipHandler) getZipfile() error {
 
 	// The zip download API is not exposed in the Azure DevOps Go SDK, so we need to construct the request manually.
 	baseURL := fmt.Sprintf(
-		"https://%s/%s/%s/_apis/git/repositories/%s/items",
-		z.repourl.host,
+		"%s/%s/%s/_apis/git/repositories/%s/items",
+		z.baseURL,
 		z.repourl.organization,
 		z.repourl.project,
 		z.repourl.id)
