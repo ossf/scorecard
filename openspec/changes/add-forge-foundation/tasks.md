@@ -79,7 +79,7 @@
 - [x] 6.4 Replace the `repos:` lookup in `policy.GetEnabledWithSkipped`
   with the declarations; a missing status skips the check and reports
   it as an unsupported check.
-- [ ] 6.5 Generate the per-type status in `checks.yaml`; extend
+- [x] 6.5 Generate the per-type status in `checks.yaml`; extend
   `make validate-docs` for drift and missing capabilities.
 - [ ] 6.6 Generate or delete the probe `ecosystem.clients` field.
 - [x] 6.7 Test that the checks run and the checks reported as skipped

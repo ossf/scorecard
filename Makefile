@@ -133,8 +133,11 @@ cmd/internal/nuget/nuget_mockclient.go: cmd/internal/nuget/client.go | $(MOCKGEN
 
 PROBE_DEFINITION_FILES = $(shell find ./probes/ -name "def.yml")
 generate-docs: ## Generates docs
-generate-docs: validate-docs docs/checks.md docs/checks/internal/checks.yaml docs/checks/internal/*.go docs/checks/internal/generate/*.go \
+generate-docs: docs/checks.md docs/checks/internal/checks.yaml docs/checks/internal/*.go docs/checks/internal/generate/*.go \
 		docs/probes.md $(PROBE_DEFINITION_FILES) docs/probes/internal/generate/*.go
+	# Generating the per-type status in checks.yaml
+	go run ./docs/checks/internal/generate/main.go -repos docs/checks/internal/checks.yaml
+	$(MAKE) validate-docs
 	# Generating checks.md
 	go run ./docs/checks/internal/generate/main.go docs/checks.md
 	# Generating probes.md
