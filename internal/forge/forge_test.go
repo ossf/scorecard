@@ -1,0 +1,306 @@
+// Copyright 2026 OpenSSF Scorecard Authors
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//      http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+package forge
+
+import (
+	"errors"
+	"os"
+	"strings"
+	"testing"
+
+	"github.com/ossf/scorecard/v5/clients"
+	"github.com/ossf/scorecard/v5/clients/localdir"
+)
+
+var errFakeParse = errors.New("fake parse failure")
+
+type fakeForge struct {
+	parseErr error
+	name     string
+	match    Match
+	parsed   int
+	exp      bool
+}
+
+func (f *fakeForge) entry() Entry {
+	return Entry{
+		Name:         f.name,
+		Experimental: f.exp,
+		Match:        func(string, string) Match { return f.match },
+		Parse: func(string) (clients.Repo, error) {
+			f.parsed++
+			if f.parseErr != nil {
+				return nil, f.parseErr
+			}
+			return &localdir.Repo{}, nil
+		},
+	}
+}
+
+func entries(fs ...*fakeForge) []Entry {
+	ret := make([]Entry, len(fs))
+	for i, f := range fs {
+		ret[i] = f.entry()
+	}
+	return ret
+}
+
+// Matched host is parsed by that forge only.
+func TestResolveMatchedHostParsedByThatForgeOnly(t *testing.T) {
+	t.Parallel()
+	a := &fakeForge{name: "A", match: BuiltIn}
+	b := &fakeForge{name: "B"}
+	if _, err := resolve(entries(a, b), "host/owner/repo", false); err != nil {
+		t.Fatalf("resolve() error = %v", err)
+	}
+	if a.parsed != 1 || b.parsed != 0 {
+		t.Errorf("parse calls A=%d B=%d, want 1 and 0", a.parsed, b.parsed)
+	}
+}
+
+// Configured beats built-in beats heuristic.
+func TestResolveStrongestMatchWins(t *testing.T) {
+	t.Parallel()
+	h := &fakeForge{name: "H", match: Heuristic}
+	b := &fakeForge{name: "B", match: BuiltIn}
+	c := &fakeForge{name: "C", match: Configured}
+	if _, err := resolve(entries(h, b, c), "host/owner/repo", false); err != nil {
+		t.Fatalf("resolve() error = %v", err)
+	}
+	if c.parsed != 1 || b.parsed != 0 || h.parsed != 0 {
+		t.Errorf("parse calls H=%d B=%d C=%d, want only C", h.parsed, b.parsed, c.parsed)
+	}
+}
+
+// Two matches at the same strength fail without parsing.
+func TestResolveSameStrengthConflict(t *testing.T) {
+	t.Parallel()
+	a := &fakeForge{name: "A", match: Configured}
+	b := &fakeForge{name: "B", match: Configured}
+	_, err := resolve(entries(a, b), "host/owner/repo", false)
+	if !errors.Is(err, errHostConflict) {
+		t.Fatalf("resolve() error = %v, want %v", err, errHostConflict)
+	}
+	if !strings.Contains(err.Error(), "A and B") {
+		t.Errorf("error %q does not name both forges", err)
+	}
+	if a.parsed+b.parsed != 0 {
+		t.Errorf("parse called %d times, want 0", a.parsed+b.parsed)
+	}
+}
+
+// Matched forge's parse error is final.
+func TestResolveMatchedParseErrorIsFinal(t *testing.T) {
+	t.Parallel()
+	a := &fakeForge{name: "A", match: BuiltIn, parseErr: errFakeParse}
+	b := &fakeForge{name: "B"}
+	_, err := resolve(entries(a, b), "host/owner/repo", false)
+	if !errors.Is(err, errFakeParse) {
+		t.Fatalf("resolve() error = %v, want %v", err, errFakeParse)
+	}
+	if b.parsed != 0 {
+		t.Errorf("forge B parsed %d times after A matched, want 0", b.parsed)
+	}
+}
+
+// Experimental match without the variable fails.
+func TestResolveExperimentalMatchWithoutVariable(t *testing.T) {
+	t.Parallel()
+	a := &fakeForge{name: "A", match: BuiltIn, exp: true}
+	_, err := resolve(entries(a), "host/owner/repo", false)
+	if !errors.Is(err, errExperimental) || !strings.Contains(err.Error(), experimentalEnv) {
+		t.Fatalf("resolve() error = %v, want experimental error naming %s", err, experimentalEnv)
+	}
+	if a.parsed != 0 {
+		t.Errorf("parse called %d times, want 0", a.parsed)
+	}
+}
+
+// Unmatched host fails without asking any forge to parse it.
+func TestResolveUnmatchedHostFails(t *testing.T) {
+	t.Parallel()
+	a := &fakeForge{name: "A"}
+	b := &fakeForge{name: "B"}
+	_, err := resolve(entries(a, b), "host/owner/repo", false)
+	if !errors.Is(err, errNoForge) {
+		t.Fatalf("resolve() error = %v, want %v", err, errNoForge)
+	}
+	for _, v := range []string{"GH_HOST", "GL_HOST"} {
+		if !strings.Contains(err.Error(), v) {
+			t.Errorf("error %q does not name %s", err, v)
+		}
+	}
+	if a.parsed+b.parsed != 0 {
+		t.Errorf("parse called %d times, want 0", a.parsed+b.parsed)
+	}
+}
+
+// unsetExperimental removes SCORECARD_EXPERIMENTAL for the test.
+func unsetExperimental(t *testing.T) {
+	t.Helper()
+	t.Setenv(experimentalEnv, "")
+	if err := os.Unsetenv(experimentalEnv); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestResolveRegistry(t *testing.T) {
+	tests := []struct {
+		env      map[string]string
+		wantErr  error
+		name     string
+		uri      string
+		wantType clients.RepoType
+		errText  string
+		exp      bool
+	}{
+		{
+			name:     "github.com",
+			uri:      "github.com/ossf/scorecard",
+			wantType: clients.RepoTypeGitHub,
+		},
+		{
+			name:     "owner/repo shorthand",
+			uri:      "ossf/scorecard",
+			wantType: clients.RepoTypeGitHub,
+		},
+		{
+			name:     "GitHub Enterprise host is not probed as GitLab",
+			env:      map[string]string{"GH_HOST": "ghe.invalid"},
+			uri:      "ghe.invalid/owner/repo",
+			wantType: clients.RepoTypeGitHub,
+		},
+		{
+			name:     "gitlab.com",
+			uri:      "gitlab.com/gitlab-org/gitlab",
+			wantType: clients.RepoTypeGitLab,
+		},
+		{
+			// A probe of a .invalid host would fail, so success means no probe.
+			name:     "configured GitLab host is not probed",
+			env:      map[string]string{"GL_HOST": "https://git.invalid"},
+			uri:      "git.invalid/group/project",
+			wantType: clients.RepoTypeGitLab,
+		},
+		{
+			name:     "Azure DevOps org whose name contains gitlab",
+			exp:      true,
+			uri:      "https://teamgitlab.visualstudio.com/project/_git/repo",
+			wantType: clients.RepoTypeAzureDevOps,
+		},
+		{
+			name:    "Azure DevOps without the experimental variable",
+			uri:     "dev.azure.com/org/project/_git/repo",
+			wantErr: errExperimental,
+			errText: "Azure DevOps",
+		},
+		{
+			name:    "malformed URI on a known host",
+			uri:     "https://gitlab.com/onlyowner",
+			errText: "unable to parse GitLab repository URI",
+		},
+		{
+			name:    "malformed URI on a known host without a scheme",
+			uri:     "gitlab.com/onlyowner",
+			errText: "unable to parse GitLab repository URI",
+		},
+		{
+			name:    "malformed URI on a host matching a forge pattern",
+			uri:     "gitlab.example.invalid/onlyowner",
+			errText: "unable to parse GitLab repository URI",
+		},
+		{
+			name:    "malformed path on a known host",
+			uri:     "https://gitlab.com/group/project%ZZ",
+			errText: "unable to parse GitLab repository URI",
+		},
+		{
+			name:    "malformed path on an Azure DevOps host",
+			exp:     true,
+			uri:     "https://dev.azure.com/org/project/_git/repo%ZZ",
+			errText: "unable to parse Azure DevOps repository URI",
+		},
+		{
+			// A request to a .invalid host would fail differently.
+			name:    "unknown host fails without a request",
+			uri:     "code.example.invalid/group/project",
+			wantErr: errNoForge,
+			errText: "GL_HOST",
+		},
+		{
+			name:    "host configured for two forges",
+			env:     map[string]string{"GH_HOST": "git.invalid", "GL_HOST": "https://git.invalid"},
+			uri:     "https://git.invalid/owner/repo",
+			wantErr: errHostConflict,
+			errText: "GitHub and GitLab",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Setenv("GH_HOST", "")
+			t.Setenv("GL_HOST", "")
+			unsetExperimental(t)
+			if err := os.Unsetenv("GH_HOST"); err != nil {
+				t.Fatal(err)
+			}
+			if tt.exp {
+				t.Setenv(experimentalEnv, "1")
+			}
+			for k, v := range tt.env {
+				t.Setenv(k, v)
+			}
+
+			checkResolve(t, tt.uri, tt.wantType, tt.wantErr, tt.errText)
+		})
+	}
+}
+
+func checkResolve(t *testing.T, uri string, wantType clients.RepoType, wantErr error, errText string) {
+	t.Helper()
+	repo, err := Resolve(uri)
+	if wantErr == nil && errText == "" {
+		if err != nil {
+			t.Fatalf("Resolve(%q) error = %v", uri, err)
+		}
+		if repo.Type() != wantType {
+			t.Errorf("Resolve(%q) type = %q, want %q", uri, repo.Type(), wantType)
+		}
+		return
+	}
+	if err == nil {
+		t.Fatalf("Resolve(%q) = %v, want error", uri, repo.URI())
+	}
+	if wantErr != nil && !errors.Is(err, wantErr) {
+		t.Errorf("Resolve(%q) error = %v, want %v", uri, err, wantErr)
+	}
+	if !strings.Contains(err.Error(), errText) {
+		t.Errorf("Resolve(%q) error = %q, want it to contain %q", uri, err, errText)
+	}
+}
+
+func TestForType(t *testing.T) {
+	t.Parallel()
+	for _, typ := range []clients.RepoType{
+		clients.RepoTypeGitHub, clients.RepoTypeGitLab, clients.RepoTypeAzureDevOps,
+	} {
+		e, err := ForType(typ)
+		if err != nil || e.Type != typ || e.NewClient == nil {
+			t.Errorf("ForType(%q) = %+v, %v", typ, e, err)
+		}
+	}
+	if _, err := ForType("Gitea"); !errors.Is(err, errUnknownType) {
+		t.Errorf("ForType(Gitea) error = %v, want %v", err, errUnknownType)
+	}
+}
