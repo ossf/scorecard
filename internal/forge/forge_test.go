@@ -21,6 +21,9 @@ import (
 	"testing"
 
 	"github.com/ossf/scorecard/v5/clients"
+	"github.com/ossf/scorecard/v5/clients/azuredevopsrepo"
+	"github.com/ossf/scorecard/v5/clients/githubrepo"
+	"github.com/ossf/scorecard/v5/clients/gitlabrepo"
 	"github.com/ossf/scorecard/v5/clients/localdir"
 )
 
@@ -302,5 +305,47 @@ func TestForType(t *testing.T) {
 	}
 	if _, err := ForType("Gitea"); !errors.Is(err, errUnknownType) {
 		t.Errorf("ForType(Gitea) error = %v, want %v", err, errUnknownType)
+	}
+}
+
+func TestForClient(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		client    clients.RepoClient
+		name      string
+		wantForge string
+		packaging Packaging
+	}{
+		{name: "GitHub", client: &githubrepo.Client{}, wantForge: "GitHub", packaging: GitHubPackaging},
+		{name: "GitLab", client: &gitlabrepo.Client{}, wantForge: "GitLab", packaging: GitLabPackaging},
+		{name: "Azure DevOps", client: &azuredevopsrepo.Client{}, wantForge: "Azure DevOps", packaging: NoPackaging},
+		{name: "local directory", client: &localdir.Client{}},
+		{name: "nil", client: nil},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			e, ok := ForClient(tt.client)
+			if ok != (tt.wantForge != "") {
+				t.Fatalf("ForClient() ok = %v, want %v", ok, tt.wantForge != "")
+			}
+			if e.Name != tt.wantForge {
+				t.Errorf("ForClient().Name = %q, want %q", e.Name, tt.wantForge)
+			}
+			if e.Packaging != tt.packaging {
+				t.Errorf("ForClient().Packaging = %v, want %v", e.Packaging, tt.packaging)
+			}
+		})
+	}
+}
+
+// Every forge must claim its own default client type, or ForClient can't
+// find it.
+func TestEntriesOwnClients(t *testing.T) {
+	t.Parallel()
+	for _, e := range Entries() {
+		if e.OwnsClient == nil {
+			t.Errorf("%s has no OwnsClient", e.Name)
+		}
 	}
 }
