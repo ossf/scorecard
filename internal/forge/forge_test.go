@@ -17,6 +17,7 @@ package forge
 import (
 	"errors"
 	"os"
+	"slices"
 	"strings"
 	"testing"
 
@@ -25,6 +26,7 @@ import (
 	"github.com/ossf/scorecard/v5/clients/githubrepo"
 	"github.com/ossf/scorecard/v5/clients/gitlabrepo"
 	"github.com/ossf/scorecard/v5/clients/localdir"
+	"github.com/ossf/scorecard/v5/internal/forgetest"
 )
 
 var errFakeParse = errors.New("fake parse failure")
@@ -326,5 +328,21 @@ func TestEntriesOwnClients(t *testing.T) {
 		if e.OwnsClient == nil {
 			t.Errorf("%s has no OwnsClient", e.Name)
 		}
+	}
+}
+
+// Every forge's client runs the contract suite in internal/forgetest. Its
+// RemoteForges list names the forges whose client packages call
+// forgetest.Run, so a forge added here must be added there with a harness.
+func TestEntriesRunContractSuite(t *testing.T) {
+	t.Parallel()
+	var names []string
+	for _, e := range Entries() {
+		names = append(names, e.Name)
+	}
+	slices.Sort(names)
+	want := slices.Sorted(slices.Values(forgetest.RemoteForges))
+	if !slices.Equal(names, want) {
+		t.Errorf("registry forges %q, forgetest.RemoteForges %q; add a contract suite harness for each forge", names, want)
 	}
 }
