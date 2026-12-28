@@ -92,6 +92,33 @@ func (r *Repo) parse(input string) error {
 	return nil
 }
 
+// configuredHost returns the host named by GL_HOST, and that host with any
+// path prefix GL_HOST carries.
+func configuredHost() (host, hostWithPath string, ok bool) {
+	h := os.Getenv("GL_HOST")
+	if h == "" {
+		return "", "", false
+	}
+	u, err := url.Parse(withDefaultScheme(h))
+	if err != nil || u.Host == "" {
+		return "", "", false
+	}
+	return u.Host, u.Host + strings.TrimRight(u.Path, "/"), true
+}
+
+// IsConfiguredHost reports whether host is the host named by GL_HOST.
+func IsConfiguredHost(host string) bool {
+	h, _, ok := configuredHost()
+	return ok && strings.EqualFold(h, host)
+}
+
+// isConfiguredRepoHost reports whether a parsed repository host, which
+// includes any GL_HOST path prefix, is the GL_HOST instance.
+func isConfiguredRepoHost(repoHost string) bool {
+	_, hp, ok := configuredHost()
+	return ok && strings.EqualFold(hp, repoHost)
+}
+
 // Allow skipping scheme for ease-of-use, default to https.
 func withDefaultScheme(uri string) string {
 	if strings.Contains(uri, "://") {
@@ -125,13 +152,7 @@ func (r *Repo) IsValid() error {
 		return sce.WithMessage(sce.ErrInvalidURL, "gitlab repo must use https: "+r.URI())
 	}
 
-	if strings.Contains(r.host, "gitlab.") {
-		return nil
-	}
-
-	// A self-hosted instance named by GL_HOST, in the host-plus-prefix
-	// form Parse gives r.host.
-	if h := tokenHost(); h != "" && strings.EqualFold(r.host, h) {
+	if strings.Contains(r.host, "gitlab.") || isConfiguredRepoHost(r.host) {
 		return nil
 	}
 

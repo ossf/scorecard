@@ -468,3 +468,16 @@ func TestRun_ReportsChecksUnsupportedOnRepoType(t *testing.T) {
 		t.Errorf("Reason = %q, want %q", c.Reason, want)
 	}
 }
+
+func TestRun_UnregisteredRepoTypeWithoutClient(t *testing.T) {
+	t.Parallel()
+	ctrl := gomock.NewController(t)
+	repo := mockrepo.NewMockRepo(ctrl)
+	repo.EXPECT().URI().Return("code.example.org/owner/repo").AnyTimes()
+	repo.EXPECT().Type().Return(clients.RepoType("Gitea")).AnyTimes()
+
+	_, err := Run(t.Context(), repo)
+	if err == nil || !strings.Contains(err.Error(), "Gitea") {
+		t.Fatalf("Run() error = %v, want an error naming the repository type", err)
+	}
+}

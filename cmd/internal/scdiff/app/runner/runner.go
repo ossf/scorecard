@@ -16,12 +16,11 @@ package runner
 
 import (
 	"context"
-	"errors"
 
 	"github.com/ossf/scorecard/v5/clients"
 	"github.com/ossf/scorecard/v5/clients/githubrepo"
 	"github.com/ossf/scorecard/v5/clients/gitlabrepo"
-	sce "github.com/ossf/scorecard/v5/errors"
+	"github.com/ossf/scorecard/v5/internal/forge"
 	"github.com/ossf/scorecard/v5/log"
 	"github.com/ossf/scorecard/v5/pkg/scorecard"
 )
@@ -55,19 +54,21 @@ func New(enabledChecks []string) Runner {
 //nolint:wrapcheck
 func (r *Runner) Run(repoURI string) (scorecard.Result, error) {
 	r.log("processing repo: " + repoURI)
-	repoClient := r.githubClient
-	repo, err := githubrepo.MakeGithubRepo(repoURI)
-	if errors.Is(err, sce.ErrUnsupportedHost) {
-		repo, err = gitlabrepo.MakeGitlabRepo(repoURI)
-		repoClient = r.gitlabClient
-	}
+	repo, err := forge.Resolve(repoURI)
 	if err != nil {
 		return scorecard.Result{}, err
 	}
-	return scorecard.Run(r.ctx, repo,
-		scorecard.WithRepoClient(repoClient),
-		scorecard.WithChecks(r.enabledChecks),
-	)
+	opts := []scorecard.Option{scorecard.WithChecks(r.enabledChecks)}
+	// Reuse the long-lived clients where there is one.
+	switch repo.Type() {
+	case clients.RepoTypeGitHub:
+		opts = append(opts, scorecard.WithRepoClient(r.githubClient))
+	case clients.RepoTypeGitLab:
+		opts = append(opts, scorecard.WithRepoClient(r.gitlabClient))
+	default:
+		// Other forges get scorecard.Run's default client.
+	}
+	return scorecard.Run(r.ctx, repo, opts...)
 }
 
 // logs only if logger is set.

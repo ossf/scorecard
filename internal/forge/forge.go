@@ -1,0 +1,240 @@
+// Copyright 2026 OpenSSF Scorecard Authors
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//      http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+// Package forge holds the registry of repository forges Scorecard can scan
+// and resolves a repository argument to one of them.
+package forge
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"net/url"
+	"os"
+	"strings"
+
+	"github.com/ossf/scorecard/v5/clients"
+	"github.com/ossf/scorecard/v5/clients/azuredevopsrepo"
+	"github.com/ossf/scorecard/v5/clients/githubrepo"
+	"github.com/ossf/scorecard/v5/clients/gitlabrepo"
+	"github.com/ossf/scorecard/v5/log"
+)
+
+// Match is how strongly a forge claims a host, decided without network access.
+type Match int
+
+const (
+	// NoMatch means the forge does not claim the host.
+	NoMatch Match = iota
+	// Heuristic means the host looks like the forge's, such as a host
+	// containing "gitlab.".
+	Heuristic
+	// BuiltIn means the host is one of the forge's own hosts.
+	BuiltIn
+	// Configured means the host is set in the forge's configuration
+	// variable, such as GH_HOST or GL_HOST.
+	Configured
+)
+
+const experimentalEnv = "SCORECARD_EXPERIMENTAL"
+
+var (
+	errExperimental = errors.New("forge support is experimental")
+	errHostConflict = errors.New("host is claimed by more than one forge")
+	errNoForge      = errors.New("no forge matches the repository host")
+	errUnknownType  = errors.New("no forge is registered for repository type")
+)
+
+// ClientOptions configures a forge's default repository client.
+type ClientOptions struct {
+	// Logger is used by clients that log requests. It may be nil.
+	Logger *log.Logger
+	// GitMode selects git file mode where the forge supports it.
+	GitMode bool
+}
+
+// Entry describes one forge.
+type Entry struct {
+	// Match reports how strongly the forge claims the URI's host. It must
+	// not send a request.
+	Match func(uri, host string) Match
+	// Parse turns a URI into a repository. It runs only for a URI whose
+	// host the forge matched.
+	Parse func(uri string) (clients.Repo, error)
+	// NewClient creates the default client for a repository of this forge.
+	NewClient func(ctx context.Context, repo clients.Repo, opts ClientOptions) (clients.RepoClient, error)
+	// Name is the forge's display name.
+	Name string
+	// Type is the repository type its repositories report.
+	Type clients.RepoType
+	// Experimental forges resolve only when SCORECARD_EXPERIMENTAL is set.
+	Experimental bool
+}
+
+// registry lists the forges in resolution order.
+var registry = []Entry{
+	{
+		Name:  "GitHub",
+		Type:  clients.RepoTypeGitHub,
+		Match: matchGitHub,
+		Parse: githubrepo.MakeGithubRepo,
+		NewClient: func(ctx context.Context, _ clients.Repo, opts ClientOptions) (clients.RepoClient, error) {
+			if opts.GitMode {
+				return githubrepo.NewRepoClient(ctx, githubrepo.WithFileModeGit())
+			}
+			if opts.Logger != nil {
+				return githubrepo.CreateGithubRepoClient(ctx, opts.Logger), nil
+			}
+			return githubrepo.NewRepoClient(ctx)
+		},
+	},
+	{
+		Name:         "Azure DevOps",
+		Type:         clients.RepoTypeAzureDevOps,
+		Experimental: true,
+		Match: func(uri, _ string) Match {
+			if azuredevopsrepo.HasAzureDevOpsHost(uri) {
+				return BuiltIn
+			}
+			return NoMatch
+		},
+		Parse: azuredevopsrepo.MakeAzureDevOpsRepo,
+		NewClient: func(ctx context.Context, repo clients.Repo, _ ClientOptions) (clients.RepoClient, error) {
+			return azuredevopsrepo.CreateAzureDevOpsClient(ctx, repo)
+		},
+	},
+	{
+		Name:  "GitLab",
+		Type:  clients.RepoTypeGitLab,
+		Match: matchGitLab,
+		Parse: gitlabrepo.MakeGitlabRepo,
+		NewClient: func(ctx context.Context, repo clients.Repo, _ ClientOptions) (clients.RepoClient, error) {
+			return gitlabrepo.CreateGitlabClient(ctx, repo.Host())
+		},
+	},
+}
+
+// Entries returns the registered forges in resolution order.
+func Entries() []Entry {
+	return append([]Entry(nil), registry...)
+}
+
+// ForType returns the forge registered for a repository type.
+func ForType(t clients.RepoType) (Entry, error) {
+	for i := range registry {
+		if registry[i].Type == t {
+			return registry[i], nil
+		}
+	}
+	return Entry{}, fmt.Errorf("%w: %q", errUnknownType, t)
+}
+
+// Resolve turns a repository argument into a repository on one forge.
+//
+// The URI's host is matched against every forge without a request. The
+// strongest match wins: a configured host, then a forge's own host, then a
+// heuristic. Two forges matching at the same strength is an error. A matched
+// forge's parse error is returned as is. A host no forge matches is an error
+// naming GH_HOST and GL_HOST; no forge is asked to identify it.
+func Resolve(uri string) (clients.Repo, error) {
+	_, experimental := os.LookupEnv(experimentalEnv)
+	return resolve(registry, uri, experimental)
+}
+
+func resolve(entries []Entry, uri string, experimental bool) (clients.Repo, error) {
+	host := hostOf(uri)
+
+	best := NoMatch
+	var matched []Entry
+	for i := range entries {
+		m := entries[i].Match(uri, host)
+		switch {
+		case m == NoMatch || m < best:
+		case m > best:
+			best, matched = m, []Entry{entries[i]}
+		default:
+			matched = append(matched, entries[i])
+		}
+	}
+
+	switch len(matched) {
+	case 0:
+		return nil, fmt.Errorf(
+			"%w: %q; for a self-hosted instance, set GH_HOST (GitHub Enterprise) or GL_HOST (GitLab)",
+			errNoForge, uri)
+	case 1:
+		e := matched[0]
+		if e.Experimental && !experimental {
+			return nil, fmt.Errorf("%w: %s; set %s to use it", errExperimental, e.Name, experimentalEnv)
+		}
+		repo, err := e.Parse(uri)
+		if err != nil {
+			return nil, fmt.Errorf("unable to parse %s repository URI: %w", e.Name, err)
+		}
+		return repo, nil
+	default:
+		names := make([]string, len(matched))
+		for i := range matched {
+			names[i] = matched[i].Name
+		}
+		return nil, fmt.Errorf("%w: %s claimed by %s", errHostConflict, host, strings.Join(names, " and "))
+	}
+}
+
+// hostOf returns the host of a repository argument. An owner/repo shorthand
+// is a GitHub repository, on GH_HOST when it is set.
+func hostOf(uri string) string {
+	if !strings.Contains(uri, "://") && strings.Count(strings.Trim(uri, "/"), "/") == 1 {
+		if h := os.Getenv("GH_HOST"); h != "" {
+			return h
+		}
+		return "github.com"
+	}
+	s := uri
+	if !strings.Contains(s, "://") {
+		s = "https://" + s
+	}
+	u, err := url.Parse(s)
+	if err != nil {
+		return ""
+	}
+	return u.Host
+}
+
+func matchGitHub(_, host string) Match {
+	if host == "" {
+		return NoMatch
+	}
+	if h, ok := os.LookupEnv("GH_HOST"); ok && h != "" && host == h {
+		return Configured
+	}
+	if host == "github.com" {
+		return BuiltIn
+	}
+	return NoMatch
+}
+
+func matchGitLab(_, host string) Match {
+	switch {
+	case host == "":
+		return NoMatch
+	case gitlabrepo.IsConfiguredHost(host):
+		return Configured
+	case host == "gitlab.com":
+		return BuiltIn
+	case strings.Contains(host, "gitlab."):
+		return Heuristic
+	}
+	return NoMatch
+}
