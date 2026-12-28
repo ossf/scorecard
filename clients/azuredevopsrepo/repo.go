@@ -107,6 +107,14 @@ func (r *Repo) parse(input string) error {
 		return sce.WithMessage(sce.ErrScorecardInternal, fmt.Sprintf("url.Parse: %v", err))
 	}
 
+	// The client never sends a password from the URL, so a scan would run
+	// without the credential the caller gave. Reject it, without repeating
+	// the input. A user name alone, as in the clone URLs Azure DevOps
+	// shows, is still accepted.
+	if _, hasPassword := u.User.Password(); hasPassword {
+		return sce.WithMessage(sce.ErrInvalidURL, "Azure DevOps repo URL must not contain a password")
+	}
+
 	if !strings.EqualFold(u.Scheme, "https") || u.Port() != "" {
 		return sce.WithMessage(sce.ErrScorecardInternal, fmt.Sprintf("Azure DevOps repo format is invalid: %s", input))
 	}
