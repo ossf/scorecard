@@ -52,10 +52,10 @@
 
 ## 4. Commit pinning
 
-- [ ] 4.1 Resolve `HEAD` to a SHA once per client initialization in
+- [x] 4.1 Resolve `HEAD` to a SHA once per client initialization in
   GitHub, GitLab, and Azure DevOps.
-- [ ] 4.2 Fetch the archive (or git-mode clone) at the resolved SHA.
-- [ ] 4.3 Confirm HEAD-only operations still succeed after pinning.
+- [x] 4.2 Fetch the archive (or git-mode clone) at the resolved SHA.
+- [x] 4.3 Confirm HEAD-only operations still succeed after pinning.
 
 ## 5. Client contract suite
 

@@ -26,7 +26,11 @@ import (
 
 type Repo struct {
 	host, owner, repo, defaultBranch, commitSHA string
-	metadata                                    []string
+	// pinnedSHA is the commit HEAD resolved to when the client was
+	// initialized for HEAD. Files and commits are read at it; commitSHA
+	// stays HEAD so HEAD-only operations remain available.
+	pinnedSHA string
+	metadata  []string
 }
 
 // Parses input string into repoURL struct.
@@ -118,9 +122,21 @@ func (r *Repo) Type() clients.RepoType {
 }
 
 func (r *Repo) commitExpression() string {
+	if r.pinnedSHA != "" {
+		return r.pinnedSHA
+	}
 	if strings.EqualFold(r.commitSHA, clients.HeadSHA) {
 		// TODO(#575): Confirm that this works as expected.
 		return fmt.Sprintf("heads/%s", r.defaultBranch)
+	}
+	return r.commitSHA
+}
+
+// fileRef is the commit files are read at: the pinned commit when the
+// client was initialized for HEAD and HEAD resolved, otherwise commitSHA.
+func (r *Repo) fileRef() string {
+	if r.pinnedSHA != "" {
+		return r.pinnedSHA
 	}
 	return r.commitSHA
 }
