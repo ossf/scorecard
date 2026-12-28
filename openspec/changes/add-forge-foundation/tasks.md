@@ -59,13 +59,14 @@
 
 ## 5. Client contract suite
 
-- [ ] 5.1 Add a fake forge server and one table-driven suite over every
+- [x] 5.1 Add a fake forge server and one table-driven suite over every
   registered remote client.
 - [ ] 5.2 Cover local path, cleanup, failure cases, pinning, path
   traversal, and symlink and hard-link archive entries. Also cover
   rejecting Azure DevOps URLs with userinfo, and dropping credentials
-  on a redirect to another origin.
-- [ ] 5.3 Fix any existing client the suite fails, in the same PR,
+  on a redirect to another origin. Local path and cleanup for GitLab
+  and the download-failure cases land with sections 2-3.
+- [x] 5.3 Fix any existing client the suite fails, in the same PR,
   including routing the Azure DevOps archive download through
   `redirectguard`.
 
