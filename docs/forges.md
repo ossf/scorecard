@@ -7,11 +7,15 @@ issue, so anyone can see why a forge has the status it does.
 
 ## Forges and tiers
 
+<!-- begin: forge table, generated from internal/forge by make generate-docs -->
+
 | Forge | Tier | Hosts matched without a request |
 | --- | --- | --- |
 | GitHub | supported | `github.com`, `GH_HOST` |
-| GitLab | supported | `gitlab.com`, `GL_HOST`, hosts containing `gitlab.` |
 | Azure DevOps | experimental | `dev.azure.com`, `*.visualstudio.com` |
+| GitLab | supported | `gitlab.com`, `GL_HOST`, hosts containing `gitlab.` |
+
+<!-- end: forge table -->
 
 - **Proposed:** an issue asks for the forge. No code is merged.
 - **Experimental:** the client is merged and runs only when
@@ -33,7 +37,7 @@ a gap becomes a tracked work item for that forge, not a demotion.
 ## Proposing a forge
 
 Open a [proposal](https://github.com/ossf/scorecard/issues/new/choose)
-for the new forge. It states:
+with the kind "New forge". It states:
 
 1. The hosts it covers: a SaaS host, self-hosted instances, or both,
    and how Scorecard tells them apart from other forges.
