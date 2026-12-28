@@ -14,6 +14,7 @@
 package scorecard
 
 import (
+	"errors"
 	"fmt"
 	"io"
 	"slices"
@@ -425,5 +426,45 @@ func Test_findConfigFile(t *testing.T) {
 				t.Errorf("wantFound: %+v got %+v", tt.wantFound, r)
 			}
 		})
+	}
+}
+
+func TestRun_ReportsChecksUnsupportedOnRepoType(t *testing.T) {
+	t.Parallel()
+	ctrl := gomock.NewController(t)
+	mockRepoClient := mockrepo.NewMockRepoClient(ctrl)
+	repo := mockrepo.NewMockRepo(ctrl)
+
+	repo.EXPECT().URI().Return("gitlab.com/owner/project").AnyTimes()
+	repo.EXPECT().Host().Return("gitlab.com").AnyTimes()
+	repo.EXPECT().Type().Return(clients.RepoTypeGitLab).AnyTimes()
+
+	mockRepoClient.EXPECT().InitRepo(repo, clients.HeadSHA, 0).Return(nil)
+	mockRepoClient.EXPECT().Close().Return(nil)
+	mockRepoClient.EXPECT().ListCommits().Return([]clients.Commit{{SHA: "abc123"}}, nil)
+	mockRepoClient.EXPECT().GetDefaultBranchName().Return("main", nil).AnyTimes()
+	mockRepoClient.EXPECT().LocalPath().Return("", nil).AnyTimes()
+	mockRepoClient.EXPECT().GetFileReader(gomock.Any()).Return(nil, errors.New("not found")).AnyTimes()
+
+	got, err := Run(t.Context(), repo,
+		WithCommitSHA(clients.HeadSHA),
+		WithRepoClient(mockRepoClient),
+		WithChecks([]string{"signed-releases"}),
+	)
+	if err != nil {
+		t.Fatalf("Run() error = %v", err)
+	}
+	if len(got.Checks) != 1 {
+		t.Fatalf("got %d check results, want 1: %+v", len(got.Checks), got.Checks)
+	}
+	c := got.Checks[0]
+	if c.Name != "Signed-Releases" {
+		t.Errorf("Name = %q, want %q", c.Name, "Signed-Releases")
+	}
+	if c.Score != checker.InconclusiveResultScore {
+		t.Errorf("Score = %d, want %d", c.Score, checker.InconclusiveResultScore)
+	}
+	if want := "check is not supported on GitLab repositories"; c.Reason != want {
+		t.Errorf("Reason = %q, want %q", c.Reason, want)
 	}
 }

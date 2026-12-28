@@ -81,10 +81,12 @@ var _ = Describe("E2E TEST:"+checks.CheckCITests, func() {
 		})
 		It("Should return absence of CI tests in a repo with unsquashed merges", func() {
 			dl := scut.TestDetailLogger{}
-			repo, err := githubrepo.MakeGithubRepo("duo-labs/parliament")
+			// PR #1 was merged with a merge commit, so the merge SHA differs
+			// from the pull request head SHA.
+			repo, err := githubrepo.MakeGithubRepo("ossf-tests/scorecard-check-osv-e2e")
 			Expect(err).Should(BeNil())
 			repoClient := githubrepo.CreateGithubRepoClient(context.Background(), logger)
-			err = repoClient.InitRepo(repo, "1ead655ec85bdbe0739e4a4125ce36eb48a329bc", 0)
+			err = repoClient.InitRepo(repo, "2a81bfbc691786d6b8226a4092cca4f1509c842d", 0)
 			Expect(err).Should(BeNil())
 			req := checker.CheckRequest{
 				Ctx:        context.Background(),
@@ -97,7 +99,7 @@ var _ = Describe("E2E TEST:"+checks.CheckCITests, func() {
 				Score:         checker.MinResultScore,
 				NumberOfWarn:  0,
 				NumberOfInfo:  0,
-				NumberOfDebug: 12,
+				NumberOfDebug: 1,
 			}
 			result := checks.CITests(&req)
 			scut.ValidateTestReturn(GinkgoTB(), "CI tests run", &expected, &result, &dl)
