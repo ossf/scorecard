@@ -92,6 +92,11 @@ func (handler *tarballHandler) setup() error {
 			handler.errSetup = sce.WithMessage(sce.ErrScorecardInternal, err.Error())
 			return
 		}
+		defer func() {
+			if err := handler.removeArchive(); err != nil && handler.errSetup == nil {
+				handler.errSetup = sce.WithMessage(sce.ErrScorecardInternal, err.Error())
+			}
+		}()
 
 		// Setup temp dir/files and download repo tarball.
 		if err := handler.getTarball(); errors.Is(err, errTarballNotFound) {
@@ -146,18 +151,32 @@ func (handler *tarballHandler) getTarball() error {
 	if err != nil {
 		return fmt.Errorf("os.MkdirTemp: %w", err)
 	}
-	repoFile, err := os.CreateTemp(tempDir, repoFilename)
+	// The archive goes next to the extraction directory, not into it, so
+	// the local path holds only the repository's files.
+	repoFile, err := os.CreateTemp("", repoFilename)
 	if err != nil {
 		return fmt.Errorf("os.CreateTemp: %w", err)
 	}
 	defer repoFile.Close()
+	handler.tempTarFile = repoFile.Name()
 	if _, err := io.Copy(repoFile, resp.Body); err != nil {
 		// This can happen if the incoming tarball is corrupted/server gateway times out.
 		return fmt.Errorf("%w io.Copy: %w", errTarballNotFound, err)
 	}
 
 	handler.tempDir = tempDir
-	handler.tempTarFile = repoFile.Name()
+	return nil
+}
+
+// removeArchive deletes the downloaded archive once it has been extracted.
+func (handler *tarballHandler) removeArchive() error {
+	if handler.tempTarFile == "" {
+		return nil
+	}
+	if err := os.Remove(handler.tempTarFile); err != nil && !os.IsNotExist(err) {
+		return fmt.Errorf("os.Remove: %w", err)
+	}
+	handler.tempTarFile = ""
 	return nil
 }
 
@@ -167,6 +186,7 @@ func (handler *tarballHandler) extractTarball() error {
 	if err != nil {
 		return fmt.Errorf("os.OpenFile: %w", err)
 	}
+	defer in.Close()
 	gz, err := gzip.NewReader(in)
 	if err != nil {
 		return fmt.Errorf("%w: gzip.NewReader %v %w", errTarballCorrupted, handler.tempTarFile, err)
