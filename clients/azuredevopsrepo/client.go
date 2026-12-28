@@ -375,9 +375,6 @@ func newClient(ctx context.Context, token, baseURL, organization string) (*Clien
 		workItems: &workItemsHandler{
 			workItemsClient: workItemsClient,
 		},
-		zip: &zipHandler{
-			client:  client,
-			baseURL: baseURL,
-		},
+		zip: newZipHandler(client, baseURL),
 	}, nil
 }

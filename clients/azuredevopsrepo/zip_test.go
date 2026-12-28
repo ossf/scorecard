@@ -240,11 +240,15 @@ func archiveServer(t *testing.T, archive []byte) *zipHandler {
 		}
 	}))
 	t.Cleanup(ts.Close)
-	orgURL := ts.URL + "/org"
-	z := &zipHandler{
-		client:  azuredevops.NewClient(azuredevops.NewPatConnection(orgURL, "token"), orgURL),
-		baseURL: ts.URL,
-	}
+	return newTestZipHandler(t, ts.URL)
+}
+
+// newTestZipHandler returns a zipHandler built as newClient builds it, for
+// the instance at baseURL.
+func newTestZipHandler(t *testing.T, baseURL string) *zipHandler {
+	t.Helper()
+	orgURL := baseURL + "/org"
+	z := newZipHandler(azuredevops.NewClient(azuredevops.NewPatConnection(orgURL, "token"), orgURL), baseURL)
 	z.init(t.Context(), &Repo{organization: "org", project: "project", id: "id", commitSHA: testPinnedSHA})
 	t.Cleanup(func() {
 		if err := z.cleanup(); err != nil {
@@ -284,5 +288,61 @@ func TestLocalPathHoldsOnlyListedFiles(t *testing.T) {
 	}
 	if diff := cmp.Diff(listed, onDisk, cmpopts.SortSlices(isSortedString)); diff != "" {
 		t.Errorf("files in the local path differ from the listed files (-listed +on disk):\n%s", diff)
+	}
+}
+
+// credentialRecorder records the Authorization header of each request a
+// server receives.
+type credentialRecorder struct {
+	auth []string
+	mu   sync.Mutex
+}
+
+func (c *credentialRecorder) record(r *http.Request) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.auth = append(c.auth, r.Header.Get("Authorization"))
+}
+
+func (c *credentialRecorder) received() []string {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return append([]string(nil), c.auth...)
+}
+
+func TestCrossOriginArchiveRedirectDropsCredential(t *testing.T) {
+	t.Parallel()
+	archive, err := os.ReadFile("testdata/basic.zip")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var atOrigin, atOther credentialRecorder
+	// httptest servers differ by port, so the redirect leaves the origin.
+	other := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		atOther.record(r)
+		if _, err := w.Write(archive); err != nil {
+			t.Error(err)
+		}
+	}))
+	t.Cleanup(other.Close)
+	origin := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		atOrigin.record(r)
+		http.Redirect(w, r, other.URL+"/archive.zip", http.StatusFound)
+	}))
+	t.Cleanup(origin.Close)
+	z := newTestZipHandler(t, origin.URL)
+
+	files, err := z.listFiles(func(string) (bool, error) { return true, nil })
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(files) == 0 {
+		t.Fatal("no files listed from the redirected archive")
+	}
+	if got := atOrigin.received(); len(got) != 1 || got[0] == "" {
+		t.Fatalf("Authorization at the origin: got %q, want one credential", got)
+	}
+	if got := atOther.received(); len(got) != 1 || got[0] != "" {
+		t.Errorf("Authorization at the redirect target: got %q, want one request without a credential", got)
 	}
 }
