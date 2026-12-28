@@ -15,6 +15,8 @@
 package azuredevopsrepo
 
 import (
+	"net/url"
+	"strings"
 	"testing"
 
 	"github.com/google/go-cmp/cmp"
@@ -204,6 +206,37 @@ func TestRepo_parse(t *testing.T) {
 			}
 			if got, want := r.String(), tt.expected.String(); got != want {
 				t.Errorf("String() = %q, want %q", got, want)
+			}
+		})
+	}
+}
+
+func TestRepo_parseRejectsPassword(t *testing.T) {
+	t.Parallel()
+	withPassword := func(user, host, path string) string {
+		u := url.URL{Scheme: "https", User: url.UserPassword(user, "secret"), Host: host, Path: path}
+		return u.String()
+	}
+	const repoPath = "/dnceng-public/public/_git/public"
+	tests := []struct {
+		name     string
+		inputURL string
+	}{
+		{name: "with scheme", inputURL: withPassword("user", "dev.azure.com", repoPath)},
+		{name: "without scheme", inputURL: strings.TrimPrefix(withPassword("user", "dev.azure.com", repoPath), "https://")},
+		{name: "legacy host", inputURL: withPassword("user", "dnceng-public.visualstudio.com", "/public/_git/public")},
+		{name: "empty user", inputURL: withPassword("", "dev.azure.com", repoPath)},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			var r Repo
+			err := r.parse(tt.inputURL)
+			if err == nil {
+				t.Fatalf("parse(%q) = nil error, want an error", tt.inputURL)
+			}
+			if strings.Contains(err.Error(), "secret") {
+				t.Errorf("parse error repeats the password: %v", err)
 			}
 		})
 	}
