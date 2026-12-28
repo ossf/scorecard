@@ -76,13 +76,13 @@
 - [x] 6.2 Declare the capabilities each check needs.
 - [x] 6.3 Declare capabilities and per-check status for GitHub, GitLab,
   Azure DevOps, and local, copying today's `repos:` lines exactly.
-- [ ] 6.4 Replace the `repos:` lookup in `policy.GetEnabledWithSkipped`
+- [x] 6.4 Replace the `repos:` lookup in `policy.GetEnabledWithSkipped`
   with the declarations; a missing status skips the check and reports
   it as an unsupported check.
 - [ ] 6.5 Generate the per-type status in `checks.yaml`; extend
   `make validate-docs` for drift and missing capabilities.
 - [ ] 6.6 Generate or delete the probe `ecosystem.clients` field.
-- [ ] 6.7 Test that the checks run and the checks reported as skipped
+- [x] 6.7 Test that the checks run and the checks reported as skipped
   per repository type are the same as before this change.
 
 ## 7. Close out
