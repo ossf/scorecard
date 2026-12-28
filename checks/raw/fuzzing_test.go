@@ -19,6 +19,7 @@ import (
 	"io"
 	"path"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 
@@ -27,6 +28,7 @@ import (
 	"github.com/ossf/scorecard/v5/checker"
 	"github.com/ossf/scorecard/v5/clients"
 	mockrepo "github.com/ossf/scorecard/v5/clients/mockclients"
+	"github.com/ossf/scorecard/v5/internal/fuzzers"
 )
 
 // Test_checkOSSFuzz is a test function for checkOSSFuzz.
@@ -212,19 +214,24 @@ func Test_fuzzFileAndFuncMatchPattern(t *testing.T) {
 			if !ok && !tt.wantErr {
 				t.Errorf("retrieve supported language error")
 			}
-			var found bool
-			for _, fileMatchPattern := range langSpecs.filePatterns {
-				fileMatch, err := path.Match(fileMatchPattern, tt.fileName)
-				if (fileMatch != tt.expectedFileMatch || err != nil) && !tt.wantErr {
-					t.Errorf("fileMatch = %v, want %v for %v", fileMatch, tt.expectedFileMatch, tt.name)
+			var fileMatched, found bool
+			for i := range langSpecs {
+				spec := &langSpecs[i]
+				r := regexp.MustCompile(spec.funcPattern)
+				for _, fileMatchPattern := range spec.filePatterns {
+					fileMatch, err := path.Match(fileMatchPattern, tt.fileName)
+					if err != nil && !tt.wantErr {
+						t.Errorf("path.Match error = %v for %v", err, tt.name)
+					}
+					fileMatched = fileMatched || fileMatch
+					found = found || r.MatchString(tt.fileContent)
 				}
-				funcRegexPattern := langSpecs.funcPattern
-				r := regexp.MustCompile(funcRegexPattern)
-				found = found || r.MatchString(tt.fileContent)
 			}
-
+			if (fileMatched != tt.expectedFileMatch) && !tt.wantErr {
+				t.Errorf("fileMatch = %v, want %v for %v", fileMatched, tt.expectedFileMatch, tt.name)
+			}
 			if (found != tt.expectedFuncMatch) && !tt.wantErr {
-				t.Errorf("found = %v, want %v for %v", found, tt.expectedFileMatch, tt.name)
+				t.Errorf("found = %v, want %v for %v", found, tt.expectedFuncMatch, tt.name)
 			}
 		})
 	}
@@ -240,6 +247,7 @@ func Test_checkFuzzFunc(t *testing.T) {
 		langs       []clients.Language
 		fileName    []string
 		fileContent string
+		wantTools   []string
 	}{
 		{
 			name:    "Test_checkFuzzFunc failure",
@@ -814,6 +822,272 @@ func Test_checkFuzzFunc(t *testing.T) {
 			},
 			fileContent: "open Expecto.ExpectoFsCheck",
 		},
+		{
+			name:     "Rust with cargo-fuzz",
+			want:     true,
+			fileName: []string{"fuzz_target.rs"},
+			langs: []clients.Language{
+				{
+					Name:     clients.Rust,
+					NumLines: 50,
+				},
+			},
+			fileContent: "use libfuzzer_sys::fuzz_target;",
+			wantTools:   []string{fuzzers.RustCargoFuzz},
+		},
+		{
+			name:     "Rust with proptest prelude import",
+			want:     true,
+			fileName: []string{"proptest_test.rs"},
+			langs: []clients.Language{
+				{
+					Name:     clients.Rust,
+					NumLines: 50,
+				},
+			},
+			fileContent: "use proptest::prelude::*;",
+			wantTools:   []string{fuzzers.PropertyBasedRust},
+		},
+		{
+			name:     "Rust with leading colon proptest import",
+			want:     true,
+			fileName: []string{"proptest_test.rs"},
+			langs: []clients.Language{
+				{
+					Name:     clients.Rust,
+					NumLines: 50,
+				},
+			},
+			fileContent: "use ::proptest::prelude::*;",
+			wantTools:   []string{fuzzers.PropertyBasedRust},
+		},
+		{
+			name:     "Rust with aliased proptest import",
+			want:     true,
+			fileName: []string{"proptest_test.rs"},
+			langs: []clients.Language{
+				{
+					Name:     clients.Rust,
+					NumLines: 50,
+				},
+			},
+			fileContent: "use proptest as pt;",
+			wantTools:   []string{fuzzers.PropertyBasedRust},
+		},
+		{
+			name:     "Rust with bare proptest import",
+			want:     true,
+			fileName: []string{"proptest_test.rs"},
+			langs: []clients.Language{
+				{
+					Name:     clients.Rust,
+					NumLines: 50,
+				},
+			},
+			fileContent: "use proptest;",
+			wantTools:   []string{fuzzers.PropertyBasedRust},
+		},
+		{
+			name:     "Rust with extern crate proptest",
+			want:     true,
+			fileName: []string{"proptest_test.rs"},
+			langs: []clients.Language{
+				{
+					Name:     clients.Rust,
+					NumLines: 50,
+				},
+			},
+			fileContent: "extern crate proptest;",
+			wantTools:   []string{fuzzers.PropertyBasedRust},
+		},
+		{
+			name:     "Rust with proptest macro invocation",
+			want:     true,
+			fileName: []string{"proptest_test.rs"},
+			langs: []clients.Language{
+				{
+					Name:     clients.Rust,
+					NumLines: 50,
+				},
+			},
+			fileContent: "proptest::proptest! {",
+			wantTools:   []string{fuzzers.PropertyBasedRust},
+		},
+		{
+			name:     "Rust with quickcheck import",
+			want:     true,
+			fileName: []string{"quickcheck_test.rs"},
+			langs: []clients.Language{
+				{
+					Name:     clients.Rust,
+					NumLines: 50,
+				},
+			},
+			fileContent: "use quickcheck::{QuickCheck, TestResult};",
+			wantTools:   []string{fuzzers.PropertyBasedRust},
+		},
+		{
+			name:     "Rust with quickcheck_macros import",
+			want:     true,
+			fileName: []string{"quickcheck_test.rs"},
+			langs: []clients.Language{
+				{
+					Name:     clients.Rust,
+					NumLines: 50,
+				},
+			},
+			fileContent: "use quickcheck_macros::quickcheck;",
+			wantTools:   []string{fuzzers.PropertyBasedRust},
+		},
+		{
+			name:     "Rust with quickcheck_macros attribute",
+			want:     true,
+			fileName: []string{"quickcheck_test.rs"},
+			langs: []clients.Language{
+				{
+					Name:     clients.Rust,
+					NumLines: 50,
+				},
+			},
+			fileContent: "#[quickcheck_macros::quickcheck]",
+			wantTools:   []string{fuzzers.PropertyBasedRust},
+		},
+		{
+			name:     "Rust with quickcheck macro invocation",
+			want:     true,
+			fileName: []string{"quickcheck_test.rs"},
+			langs: []clients.Language{
+				{
+					Name:     clients.Rust,
+					NumLines: 50,
+				},
+			},
+			fileContent: "quickcheck::quickcheck! {",
+			wantTools:   []string{fuzzers.PropertyBasedRust},
+		},
+		{
+			name:     "Rust with bolero import",
+			want:     true,
+			fileName: []string{"bolero_test.rs"},
+			langs: []clients.Language{
+				{
+					Name:     clients.Rust,
+					NumLines: 50,
+				},
+			},
+			fileContent: "use bolero::check;",
+			wantTools:   []string{fuzzers.PropertyBasedRust},
+		},
+		{
+			name:     "Rust with bolero check macro",
+			want:     true,
+			fileName: []string{"bolero_test.rs"},
+			langs: []clients.Language{
+				{
+					Name:     clients.Rust,
+					NumLines: 50,
+				},
+			},
+			fileContent: "bolero::check!().for_each(|x| {});",
+			wantTools:   []string{fuzzers.PropertyBasedRust},
+		},
+		{
+			name:     "Rust with both cargo-fuzz and proptest",
+			want:     true,
+			fileName: []string{"fuzz_and_prop.rs"},
+			langs: []clients.Language{
+				{
+					Name:     clients.Rust,
+					NumLines: 50,
+				},
+			},
+			fileContent: "use libfuzzer_sys::fuzz_target;\nuse proptest::prelude::*;",
+			wantTools:   []string{fuzzers.RustCargoFuzz, fuzzers.PropertyBasedRust},
+		},
+		{
+			name:     "Rust with unrelated serde import",
+			want:     false,
+			wantErr:  false,
+			fileName: []string{"lib.rs"},
+			langs: []clients.Language{
+				{
+					Name:     clients.Rust,
+					NumLines: 50,
+				},
+			},
+			fileContent: "use serde::Serialize;",
+			wantTools:   []string{},
+		},
+		{
+			name:     "Rust with proptest_helpers non-matching prefix",
+			want:     false,
+			wantErr:  false,
+			fileName: []string{"lib.rs"},
+			langs: []clients.Language{
+				{
+					Name:     clients.Rust,
+					NumLines: 50,
+				},
+			},
+			fileContent: "use proptest_helpers::foo;",
+			wantTools:   []string{},
+		},
+		{
+			name:     "Rust with quickcheck_extra non-matching prefix",
+			want:     false,
+			wantErr:  false,
+			fileName: []string{"lib.rs"},
+			langs: []clients.Language{
+				{
+					Name:     clients.Rust,
+					NumLines: 50,
+				},
+			},
+			fileContent: "use quickcheck_extra::foo;",
+			wantTools:   []string{},
+		},
+		{
+			name:     "Rust with bolero_utils non-matching prefix",
+			want:     false,
+			wantErr:  false,
+			fileName: []string{"lib.rs"},
+			langs: []clients.Language{
+				{
+					Name:     clients.Rust,
+					NumLines: 50,
+				},
+			},
+			fileContent: "use bolero_utils::foo;",
+			wantTools:   []string{},
+		},
+		{
+			name:     "Rust with nested module named proptest",
+			want:     false,
+			wantErr:  false,
+			fileName: []string{"lib.rs"},
+			langs: []clients.Language{
+				{
+					Name:     clients.Rust,
+					NumLines: 50,
+				},
+			},
+			fileContent: "use my_crate::proptest;",
+			wantTools:   []string{},
+		},
+		{
+			name:     "Rust with function named proptest",
+			want:     false,
+			wantErr:  false,
+			fileName: []string{"lib.rs"},
+			langs: []clients.Language{
+				{
+					Name:     clients.Rust,
+					NumLines: 50,
+				},
+			},
+			fileContent: "fn proptest() {}",
+			wantTools:   []string{},
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -832,12 +1106,33 @@ func Test_checkFuzzFunc(t *testing.T) {
 				RepoClient: mockClient,
 			}
 			for _, l := range tt.langs {
-				got, _, err := checkFuzzFunc(&req, l.Name)
-				if (got != tt.want || err != nil) && !tt.wantErr {
-					t.Errorf("checkFuzzFunc() = %v, want %v for %v", got, tt.want, tt.name)
+				tools, err := checkFuzzFunc(&req, l.Name)
+				if (err != nil) != tt.wantErr {
+					t.Errorf("checkFuzzFunc() error = %v, wantErr %v for %v", err, tt.wantErr, tt.name)
+					continue
+				}
+				if tt.wantErr {
+					continue
+				}
+				if (len(tools) > 0) != tt.want {
+					t.Errorf("checkFuzzFunc() = %v, want %v for %v", len(tools) > 0, tt.want, tt.name)
+				}
+				if tt.wantTools != nil {
+					assertToolNames(t, tools, tt.wantTools, tt.name)
 				}
 			}
 		})
+	}
+}
+
+func assertToolNames(t *testing.T, tools []checker.Tool, wantTools []string, testName string) {
+	t.Helper()
+	gotNames := make([]string, len(tools))
+	for i := range tools {
+		gotNames[i] = tools[i].Name
+	}
+	if !slices.Equal(gotNames, wantTools) {
+		t.Errorf("checkFuzzFunc() tools = %v, want %v for %v", gotNames, wantTools, testName)
 	}
 }
 

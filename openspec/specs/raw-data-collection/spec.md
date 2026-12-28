@@ -399,7 +399,8 @@ matching line. A language SHALL be prominent when its line count is at
 least a quarter of the average line count per language; when the client
 reports all languages, every supported language SHALL be searched. The
 markers SHALL be: Go native fuzz functions in `*_test.go`; libFuzzer entry
-points in C, C++, and Swift; `libfuzzer_sys` in Rust; Jazzer's
+points in C, C++, and Swift; `libfuzzer_sys` and property-based testing
+libraries (`proptest`, `quickcheck`, or `bolero`) in Rust; Jazzer's
 `FuzzedDataProvider` import in Java; `import atheris` in Python; fast-check
 imports in JavaScript and TypeScript; QuickCheck, Hedgehog, Validity, or
 SmallCheck imports in Haskell; EQC or PropEr includes in Erlang; PropCheck

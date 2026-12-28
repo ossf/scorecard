@@ -354,6 +354,7 @@ This check tries to determine if the project uses
    - a limited set of property-based testing libraries for JavaScript and TypeScript including [fast-check](https://fast-check.dev/).
    - a limited set of property-based testing libraries for Erlang, including proper and quickcheck.
    - a limited set of property-based testing libraries for C# and F# including [FsCheck](https://github.com/fscheck/FsCheck).
+   - a limited set of property-based testing libraries for Rust including [proptest](https://github.com/proptest-rs/proptest), [quickcheck](https://github.com/BurntSushi/quickcheck), and [bolero](https://github.com/camshaft/bolero).
 
 Fuzzing, or fuzz testing, is the practice of feeding unexpected or random data
 into a program to expose bugs. Regular fuzzing is important to detect

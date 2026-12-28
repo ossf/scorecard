@@ -33,5 +33,6 @@ const (
 	JavaJazzerFuzzer        = "JavaJazzerFuzzer"
 	PropertyBasedCSharp     = "CSharpPropertyBasedTesting"
 	PropertyBasedFSharp     = "FSharpPropertyBasedTesting"
+	PropertyBasedRust       = "RustPropertyBasedTesting"
 	// TODO: add more fuzzing check supports.
 )
