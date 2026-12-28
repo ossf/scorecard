@@ -327,8 +327,17 @@ func newHTTPClient() *http.Client {
 }
 
 func CreateGitlabClientWithToken(ctx context.Context, token, host string) (clients.RepoClient, error) {
-	url := "https://" + host
-	client, err := gitlab.NewClient(token, gitlab.WithBaseURL(url), gitlab.WithHTTPClient(newHTTPClient()))
+	c, err := newClient(ctx, token, "https://"+host)
+	if err != nil {
+		return nil, err
+	}
+	return c, nil
+}
+
+// newClient returns a client whose API requests go to the GitLab instance
+// at baseURL, such as https://gitlab.com.
+func newClient(ctx context.Context, token, baseURL string) (*Client, error) {
+	client, err := gitlab.NewClient(token, gitlab.WithBaseURL(baseURL), gitlab.WithHTTPClient(newHTTPClient()))
 	if err != nil {
 		return nil, fmt.Errorf("could not create gitlab client with error: %w", err)
 	}
