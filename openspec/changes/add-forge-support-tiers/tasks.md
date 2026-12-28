@@ -2,19 +2,19 @@
 
 ## 1. Tiers
 
-- [ ] 1.1 Add a tier to each registry entry; GitHub and GitLab
+- [x] 1.1 Add a tier to each registry entry; GitHub and GitLab
   supported, Azure DevOps experimental.
-- [ ] 1.2 Gate experimental and deprecated forges on
+- [x] 1.2 Gate experimental and deprecated forges on
   `SCORECARD_EXPERIMENTAL` through the registry.
-- [ ] 1.3 Print the deprecation warning on stderr for deprecated
+- [x] 1.3 Print the deprecation warning on stderr for deprecated
   forges.
-- [ ] 1.4 Tests for each tier scenario.
+- [x] 1.4 Tests for each tier scenario.
 
 ## 2. Documentation
 
 - [ ] 2.1 Write `docs/forges.md`: tiers, proposal, entry, graduation,
   and deprecation criteria, grandfathering, per-check statuses.
-- [ ] 2.2 Generate the forge table in `docs/forges.md` from the
+- [x] 2.2 Generate the forge table in `docs/forges.md` from the
   registry.
 - [x] 2.3 Generate the README check table's per-type status columns;
   replace the hand-written GitLab column.
@@ -27,9 +27,9 @@
 
 ## 3. Proposal template
 
-- [ ] 3.1 Add "New forge" to the Kind dropdown in
+- [x] 3.1 Add "New forge" to the Kind dropdown in
   `.github/ISSUE_TEMPLATE/2-proposal.yml`.
-- [ ] 3.2 Add an optional "Forge details" textarea prompting for:
+- [x] 3.2 Add an optional "Forge details" textarea prompting for:
   public instances and self-hosted configuration; URL forms accepted
   and rejected; supported forge versions; API docs, credentials and
   token scopes, rate limits; how files are fetched and by commit; test
