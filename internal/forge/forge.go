@@ -87,16 +87,16 @@ type Entry struct {
 	Parse func(uri string) (clients.Repo, error)
 	// NewClient creates the default client for a repository of this forge.
 	NewClient func(ctx context.Context, repo clients.Repo, opts ClientOptions) (clients.RepoClient, error)
+	// OwnsClient reports whether a client is this forge's default client.
+	OwnsClient func(c clients.RepoClient) bool
 	// Name is the forge's display name.
 	Name string
 	// Type is the repository type its repositories report.
 	Type clients.RepoType
-	// OwnsClient reports whether a client is this forge's default client.
-	OwnsClient func(c clients.RepoClient) bool
-	// Experimental forges resolve only when SCORECARD_EXPERIMENTAL is set.
-	Experimental bool
 	// Packaging is the Packaging collector for the forge's default client.
 	Packaging Packaging
+	// Experimental forges resolve only when SCORECARD_EXPERIMENTAL is set.
+	Experimental bool
 }
 
 // registry lists the forges in resolution order.
