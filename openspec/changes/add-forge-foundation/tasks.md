@@ -71,10 +71,10 @@
 
 ## 6. Capabilities and check status
 
-- [ ] 6.1 Define data and concept capabilities and the five status
+- [x] 6.1 Define data and concept capabilities and the five status
   values with typed check names.
-- [ ] 6.2 Declare the capabilities each check needs.
-- [ ] 6.3 Declare capabilities and per-check status for GitHub, GitLab,
+- [x] 6.2 Declare the capabilities each check needs.
+- [x] 6.3 Declare capabilities and per-check status for GitHub, GitLab,
   Azure DevOps, and local, copying today's `repos:` lines exactly.
 - [ ] 6.4 Replace the `repos:` lookup in `policy.GetEnabledWithSkipped`
   with the declarations; a missing status skips the check and reports

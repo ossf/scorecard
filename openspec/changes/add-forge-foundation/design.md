@@ -103,13 +103,17 @@ the not-supported status rather than empty data.
 Two declarations, both in Go:
 
 - **Capabilities** a client provides. Data capabilities group
-  `RepoClient` methods (commits, issues, releases, release assets,
-  contributors, branch protection, check runs, statuses, workflow runs,
-  webhooks, search, languages, organization repository). Concept
-  capabilities name platform features a check assumes, such as GitHub
-  Actions workflows. Each check lists the capabilities it needs, next
-  to its existing request types (`checker/check_request.go:39-47`,
-  `checks/all_checks.go:59`).
+  `RepoClient` methods (files, commits, commit search, issues,
+  releases, release assets, immutable releases, contributors, branch
+  protection, check runs, statuses, workflow runs, webhooks, code
+  search, languages, licenses, organization repository, repository
+  metadata). Concept capabilities name platform features a check
+  assumes, such as GitHub Actions workflows, GitLab CI pipelines, or a
+  repository URL that outside services key on. Each check lists the
+  capabilities it can't run without, next to its existing request
+  types (`checker/check_request.go:39-47`, `checks/all_checks.go:59`).
+  Methods a collector uses only when the client serves them are left
+  out.
 - **Status** of each check on each repository type, using typed check
   names: runs, runs with documented gaps, experimental, not applicable,
   not supported.
