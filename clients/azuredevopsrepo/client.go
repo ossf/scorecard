@@ -19,6 +19,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net/http"
 	"os"
 	"strings"
 	"time"
@@ -35,6 +36,7 @@ import (
 	"github.com/microsoft/azure-devops-go-api/azuredevops/v7/workitemtracking"
 
 	"github.com/ossf/scorecard/v5/clients"
+	sce "github.com/ossf/scorecard/v5/errors"
 )
 
 var (
@@ -100,6 +102,14 @@ func (c *Client) InitRepo(inputRepo clients.Repo, commitSHA string, commitDepth 
 		commitSHA:     commitSHA,
 	}
 
+	if commitSHA == headCommit {
+		pinned, err := resolveHead(c.ctx, c.azdoClient.GetBranch, c.repourl.id, branch)
+		if err != nil {
+			return err
+		}
+		c.repourl.pinnedSHA = pinned
+	}
+
 	c.audit.init(c.ctx, c.repourl)
 
 	c.branches.init(c.ctx, c.repourl)
@@ -127,6 +137,32 @@ func (c *Client) InitRepo(inputRepo clients.Repo, commitSHA string, commitDepth 
 	c.zip.init(c.ctx, c.repourl)
 
 	return nil
+}
+
+// resolveHead returns the commit the default branch points to, so files
+// and the reported commit come from the same commit even if a push lands
+// during the scan. A missing branch has nothing to pin and returns ""
+// with no error.
+func resolveHead(
+	ctx context.Context,
+	getBranch func(context.Context, git.GetBranchArgs) (*git.GitBranchStats, error),
+	repoID, branch string,
+) (string, error) {
+	b, err := getBranch(ctx, git.GetBranchArgs{RepositoryId: &repoID, Name: &branch})
+	if err != nil {
+		var wrapped azuredevops.WrappedError
+		var wrappedPtr *azuredevops.WrappedError
+		switch {
+		case errors.As(err, &wrapped) && wrapped.StatusCode != nil && *wrapped.StatusCode == http.StatusNotFound,
+			errors.As(err, &wrappedPtr) && wrappedPtr.StatusCode != nil && *wrappedPtr.StatusCode == http.StatusNotFound:
+			return "", nil
+		}
+		return "", sce.WithMessage(sce.ErrRepoUnreachable, fmt.Sprintf("resolving HEAD: %v", err))
+	}
+	if b == nil || b.Commit == nil || b.Commit.CommitId == nil {
+		return "", nil
+	}
+	return *b.Commit.CommitId, nil
 }
 
 func (c *Client) URI() string {

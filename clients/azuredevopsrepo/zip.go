@@ -110,13 +110,9 @@ func (z *zipHandler) getZipfile() error {
 	queryParams.Add("resolveLfs", "true")
 	queryParams.Add("$format", "zip")
 
-	if z.repourl.commitSHA == headCommit {
-		queryParams.Add("versionDescriptor.versionType", "branch")
-		queryParams.Add("versionDescriptor.version", z.repourl.defaultBranch)
-	} else {
-		queryParams.Add("versionDescriptor.versionType", "commit")
-		queryParams.Add("versionDescriptor.version", z.repourl.commitSHA)
-	}
+	v := z.repourl.version()
+	queryParams.Add("versionDescriptor.versionType", string(*v.VersionType))
+	queryParams.Add("versionDescriptor.version", *v.Version)
 
 	parsedURL := fmt.Sprintf("%s?%s", baseURL, queryParams.Encode())
 

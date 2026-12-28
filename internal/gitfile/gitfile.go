@@ -17,11 +17,13 @@ package gitfile
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"sync"
 
 	"github.com/go-git/go-git/v5"
+	"github.com/go-git/go-git/v5/config"
 	"github.com/go-git/go-git/v5/plumbing"
 	"github.com/go-git/go-git/v5/plumbing/filemode"
 	"github.com/go-git/go-git/v5/plumbing/object"
@@ -29,7 +31,11 @@ import (
 	"github.com/ossf/scorecard/v5/clients"
 )
 
-const repoDir = "repo*"
+const (
+	repoDir = "repo*"
+	// pinnedRef holds a commit fetched by SHA.
+	pinnedRef = "refs/scorecard/pinned"
+)
 
 type Handler struct {
 	errSetup  error
@@ -77,15 +83,27 @@ func (h *Handler) setup() error {
 			return
 		}
 
-		// assume the commit SHA is reachable from the default branch
-		// this isn't as flexible as the tarball handler, but good enough for now
 		if h.commitSHA != clients.HeadSHA {
+			hash := plumbing.NewHash(h.commitSHA)
+			// The shallow clone holds only the branch tip, which a push after
+			// the commit was resolved moves past it: fetch the commit by SHA.
+			if _, err := h.gitRepo.CommitObject(hash); err != nil {
+				err := h.gitRepo.FetchContext(h.ctx, &git.FetchOptions{
+					RefSpecs: []config.RefSpec{config.RefSpec(h.commitSHA + ":" + pinnedRef)},
+					Depth:    1,
+					Tags:     git.NoTags,
+				})
+				if err != nil && !errors.Is(err, git.NoErrAlreadyUpToDate) {
+					h.errSetup = fmt.Errorf("fetch specified commit: %w", err)
+					return
+				}
+			}
 			wt, err := h.gitRepo.Worktree()
 			if err != nil {
 				h.errSetup = err
 				return
 			}
-			if err := wt.Checkout(&git.CheckoutOptions{Hash: plumbing.NewHash(h.commitSHA)}); err != nil {
+			if err := wt.Checkout(&git.CheckoutOptions{Hash: hash}); err != nil {
 				h.errSetup = fmt.Errorf("checkout specified commit: %w", err)
 				return
 			}
