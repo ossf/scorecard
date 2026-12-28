@@ -47,7 +47,7 @@ body:
     attributes:
       label: Forge details (optional, for a new forge)
       description: >-
-        See [docs/forges.md](https://github.com/ossf/scorecard/blob/main/docs/forges.md#proposing-a-forge).
+        See "Proposing a forge" in `docs/forges.md`.
         Cover public instances and self-hosted configuration; URL forms accepted and rejected;
         supported forge versions; API docs, credentials and token scopes, rate limits;
         how files are fetched, and at a given commit; test repositories with known-good and
