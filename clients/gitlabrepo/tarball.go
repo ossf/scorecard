@@ -138,9 +138,9 @@ func (handler *tarballHandler) getTarball() error {
 	if err != nil {
 		return fmt.Errorf("gitlab.apiFunction: %w", err)
 	}
-	// Gitlab url for pulling combined ci
-	url = fmt.Sprintf("https://%s/api/v4/projects/%d/ci/lint",
-		handler.repourl.Host(), handler.repo.ID)
+	// Gitlab url for pulling combined ci, read at the archive's commit.
+	url = fmt.Sprintf("https://%s/api/v4/projects/%d/ci/lint?content_ref=%s",
+		handler.repourl.Host(), handler.repo.ID, handler.commitSHA)
 	ciFile, err := os.CreateTemp(tempDir, "gitlabscorecard_lint*.json")
 	if err != nil {
 		return fmt.Errorf("os.CreateTemp: %w", err)

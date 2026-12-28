@@ -35,7 +35,21 @@ type Repo struct {
 	projectID     string
 	defaultBranch string
 	commitSHA     string
-	metadata      []string
+	// pinnedSHA is the commit HEAD resolved to when the client was
+	// initialized for HEAD. Files and commits are read at it; commitSHA
+	// stays HEAD so HEAD-only operations remain available.
+	pinnedSHA string
+	metadata  []string
+}
+
+// fileRef is the commit files and commits are read at: the pinned commit
+// when the client was initialized for HEAD and HEAD resolved, otherwise
+// commitSHA.
+func (r *Repo) fileRef() string {
+	if r.pinnedSHA != "" {
+		return r.pinnedSHA
+	}
+	return r.commitSHA
 }
 
 var errInvalidGitlabRepoURL = errors.New("repo is not a gitlab repo")
