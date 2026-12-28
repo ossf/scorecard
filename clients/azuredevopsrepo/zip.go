@@ -72,6 +72,11 @@ func (z *zipHandler) setup() error {
 			z.errSetup = sce.WithMessage(sce.ErrScorecardInternal, err.Error())
 			return
 		}
+		defer func() {
+			if err := z.removeArchive(); err != nil && z.errSetup == nil {
+				z.errSetup = sce.WithMessage(sce.ErrScorecardInternal, err.Error())
+			}
+		}()
 
 		if err := z.getZipfile(); err != nil {
 			z.errSetup = sce.WithMessage(sce.ErrScorecardInternal, err.Error())
@@ -92,11 +97,14 @@ func (z *zipHandler) getZipfile() error {
 	if err != nil {
 		return fmt.Errorf("os.MkdirTemp: %w", err)
 	}
-	repoFile, err := os.CreateTemp(tempDir, repoFilename)
+	// The archive goes next to the extraction directory, not into it, so
+	// the local path holds only the repository's files.
+	repoFile, err := os.CreateTemp("", repoFilename)
 	if err != nil {
 		return fmt.Errorf("%w io.Copy: %w", errZipNotFound, err)
 	}
 	defer repoFile.Close()
+	z.tempZipFile = repoFile.Name()
 
 	// The zip download API is not exposed in the Azure DevOps Go SDK, so we need to construct the request manually.
 	baseURL := fmt.Sprintf(
@@ -148,8 +156,19 @@ func (z *zipHandler) getZipfile() error {
 	}
 
 	z.tempDir = tempDir
-	z.tempZipFile = repoFile.Name()
 
+	return nil
+}
+
+// removeArchive deletes the downloaded archive once it has been extracted.
+func (z *zipHandler) removeArchive() error {
+	if z.tempZipFile == "" {
+		return nil
+	}
+	if err := os.Remove(z.tempZipFile); err != nil && !os.IsNotExist(err) {
+		return fmt.Errorf("os.Remove: %w", err)
+	}
+	z.tempZipFile = ""
 	return nil
 }
 

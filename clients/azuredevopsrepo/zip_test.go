@@ -19,6 +19,9 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
@@ -27,6 +30,7 @@ import (
 
 	"github.com/google/go-cmp/cmp"
 	"github.com/google/go-cmp/cmp/cmpopts"
+	"github.com/microsoft/azure-devops-go-api/azuredevops/v7"
 )
 
 type listfileTest struct {
@@ -223,5 +227,62 @@ func TestExtractZip(t *testing.T) {
 				t.Error("client.files not cleaned up!")
 			}
 		})
+	}
+}
+
+// archiveServer serves archive for every request and returns a zipHandler
+// initialized to download from it.
+func archiveServer(t *testing.T, archive []byte) *zipHandler {
+	t.Helper()
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if _, err := w.Write(archive); err != nil {
+			t.Error(err)
+		}
+	}))
+	t.Cleanup(ts.Close)
+	orgURL := ts.URL + "/org"
+	z := &zipHandler{
+		client:  azuredevops.NewClient(azuredevops.NewPatConnection(orgURL, "token"), orgURL),
+		baseURL: ts.URL,
+	}
+	z.init(t.Context(), &Repo{organization: "org", project: "project", id: "id", commitSHA: testPinnedSHA})
+	t.Cleanup(func() {
+		if err := z.cleanup(); err != nil {
+			t.Error(err)
+		}
+	})
+	return z
+}
+
+func TestLocalPathHoldsOnlyListedFiles(t *testing.T) {
+	t.Parallel()
+	archive, err := os.ReadFile("testdata/basic.zip")
+	if err != nil {
+		t.Fatal(err)
+	}
+	z := archiveServer(t, archive)
+
+	listed, err := z.listFiles(func(string) (bool, error) { return true, nil })
+	if err != nil {
+		t.Fatal(err)
+	}
+	path, err := z.getLocalPath()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var onDisk []string
+	err = filepath.WalkDir(path, func(p string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() {
+			return err
+		}
+		rel, err := filepath.Rel(path, p)
+		onDisk = append(onDisk, filepath.ToSlash(rel))
+		return err
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if diff := cmp.Diff(listed, onDisk, cmpopts.SortSlices(isSortedString)); diff != "" {
+		t.Errorf("files in the local path differ from the listed files (-listed +on disk):\n%s", diff)
 	}
 }
