@@ -23,10 +23,10 @@ import (
 	"github.com/ossf/scorecard/v5/checks/raw"
 	"github.com/ossf/scorecard/v5/checks/raw/github"
 	"github.com/ossf/scorecard/v5/checks/raw/gitlab"
-	"github.com/ossf/scorecard/v5/clients/githubrepo"
-	"github.com/ossf/scorecard/v5/clients/gitlabrepo"
+	"github.com/ossf/scorecard/v5/clients"
 	"github.com/ossf/scorecard/v5/clients/localdir"
 	"github.com/ossf/scorecard/v5/internal/checknames"
+	"github.com/ossf/scorecard/v5/internal/forge"
 	"github.com/ossf/scorecard/v5/probes"
 )
 
@@ -151,19 +151,31 @@ func storePackaging(r *checker.RawResults, data checker.PackagingData) { r.Packa
 
 var errPackagingProbeModeClient = errors.New("unsupported repository client")
 
-// collectPackagingProbeMode picks the collector by client type and
-// returns an error for any other client.
-func collectPackagingProbeMode(c *checker.CheckRequest) (checker.PackagingData, error) {
-	var data checker.PackagingData
-	var err error
-	switch c.RepoClient.(type) {
-	case *githubrepo.Client:
-		data, err = github.Packaging(c)
-	case *gitlabrepo.Client:
-		data, err = gitlab.Packaging(c)
-	default:
-		return data, errPackagingProbeModeClient
+// packagingCollector returns the Packaging collector the client's forge
+// names, if any.
+func packagingCollector(c clients.RepoClient) func(*checker.CheckRequest) (checker.PackagingData, error) {
+	e, ok := forge.ForClient(c)
+	if !ok {
+		return nil
 	}
+	switch e.Packaging {
+	case forge.GitHubPackaging:
+		return github.Packaging
+	case forge.GitLabPackaging:
+		return gitlab.Packaging
+	case forge.NoPackaging:
+	}
+	return nil
+}
+
+// collectPackagingProbeMode uses the collector the client's forge names
+// and returns an error for any other client.
+func collectPackagingProbeMode(c *checker.CheckRequest) (checker.PackagingData, error) {
+	collect := packagingCollector(c.RepoClient)
+	if collect == nil {
+		return checker.PackagingData{}, errPackagingProbeModeClient
+	}
+	data, err := collect(c)
 	if err != nil {
 		// CollectRawData adds the context, so keep the collector's error text.
 		return data, fmt.Errorf("%w", err)
@@ -171,14 +183,13 @@ func collectPackagingProbeMode(c *checker.CheckRequest) (checker.PackagingData, 
 	return data, nil
 }
 
-// collectPackaging picks the collector by client type. A local directory
-// may hold either platform's workflows, so it runs both and reports the
-// GitHub error first. Other clients get no packaging data.
+// collectPackaging uses the collector the client's forge names. A local
+// directory may hold either platform's workflows, so it runs both and
+// reports the GitHub error first. Other clients get no packaging data.
 func collectPackaging(c *checker.CheckRequest) (checker.PackagingData, error) {
 	var data checker.PackagingData
 	var err error
-	switch c.RepoClient.(type) {
-	case *localdir.Client:
+	if _, ok := c.RepoClient.(*localdir.Client); ok {
 		dataGithub, errGithub := github.Packaging(c)
 		dataGitlab, errGitlab := gitlab.Packaging(c)
 		data.Packages = append(data.Packages, dataGithub.Packages...)
@@ -188,10 +199,8 @@ func collectPackaging(c *checker.CheckRequest) (checker.PackagingData, error) {
 		} else {
 			err = errGitlab
 		}
-	case *githubrepo.Client:
-		data, err = github.Packaging(c)
-	case *gitlabrepo.Client:
-		data, err = gitlab.Packaging(c)
+	} else if collect := packagingCollector(c.RepoClient); collect != nil {
+		data, err = collect(c)
 	}
 	if err != nil {
 		// Run adds the context, so keep the collector's error text.

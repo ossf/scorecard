@@ -64,6 +64,19 @@ type ClientOptions struct {
 	GitMode bool
 }
 
+// Packaging names the Packaging collector a forge's clients use. The
+// collectors live with the checks, which this package can't import.
+type Packaging int
+
+const (
+	// NoPackaging means the forge has no Packaging collector.
+	NoPackaging Packaging = iota
+	// GitHubPackaging collects GitHub Actions publishing workflows.
+	GitHubPackaging
+	// GitLabPackaging collects GitLab CI publishing jobs.
+	GitLabPackaging
+)
+
 // Entry describes one forge.
 type Entry struct {
 	// Match reports how strongly the forge claims the URI's host. It must
@@ -78,8 +91,12 @@ type Entry struct {
 	Name string
 	// Type is the repository type its repositories report.
 	Type clients.RepoType
+	// OwnsClient reports whether a client is this forge's default client.
+	OwnsClient func(c clients.RepoClient) bool
 	// Experimental forges resolve only when SCORECARD_EXPERIMENTAL is set.
 	Experimental bool
+	// Packaging is the Packaging collector for the forge's default client.
+	Packaging Packaging
 }
 
 // registry lists the forges in resolution order.
@@ -98,6 +115,11 @@ var registry = []Entry{
 			}
 			return githubrepo.NewRepoClient(ctx)
 		},
+		OwnsClient: func(c clients.RepoClient) bool {
+			_, ok := c.(*githubrepo.Client)
+			return ok
+		},
+		Packaging: GitHubPackaging,
 	},
 	{
 		Name:         "Azure DevOps",
@@ -113,6 +135,10 @@ var registry = []Entry{
 		NewClient: func(ctx context.Context, repo clients.Repo, _ ClientOptions) (clients.RepoClient, error) {
 			return azuredevopsrepo.CreateAzureDevOpsClient(ctx, repo)
 		},
+		OwnsClient: func(c clients.RepoClient) bool {
+			_, ok := c.(*azuredevopsrepo.Client)
+			return ok
+		},
 	},
 	{
 		Name:  "GitLab",
@@ -122,6 +148,11 @@ var registry = []Entry{
 		NewClient: func(ctx context.Context, repo clients.Repo, _ ClientOptions) (clients.RepoClient, error) {
 			return gitlabrepo.CreateGitlabClient(ctx, repo.Host())
 		},
+		OwnsClient: func(c clients.RepoClient) bool {
+			_, ok := c.(*gitlabrepo.Client)
+			return ok
+		},
+		Packaging: GitLabPackaging,
 	},
 }
 
@@ -138,6 +169,17 @@ func ForType(t clients.RepoType) (Entry, error) {
 		}
 	}
 	return Entry{}, fmt.Errorf("%w: %q", errUnknownType, t)
+}
+
+// ForClient returns the forge whose default client c is. A client from
+// WithRepoClient or a local directory belongs to no forge.
+func ForClient(c clients.RepoClient) (Entry, bool) {
+	for i := range registry {
+		if registry[i].OwnsClient(c) {
+			return registry[i], true
+		}
+	}
+	return Entry{}, false
 }
 
 // Resolve turns a repository argument into a repository on one forge.

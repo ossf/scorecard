@@ -10,20 +10,20 @@
 
 ## 1. Registry
 
-- [ ] 1.1 Add the registry: ordered entries with host matcher, parser,
+- [x] 1.1 Add the registry: ordered entries with host matcher, parser,
   constructor, repository type, and experimental flag.
-- [ ] 1.2 Move GitHub, Azure DevOps, and GitLab into it with no change
+- [x] 1.2 Move GitHub, Azure DevOps, and GitLab into it with no change
   to the URIs each accepts, except hosts reached only through GitLab's
   probe; keep existing parser tests green.
-- [ ] 1.3 Implement host-based resolution, host-conflict errors, and
+- [x] 1.3 Implement host-based resolution, host-conflict errors, and
   the no-match error naming `GH_HOST` and `GL_HOST`.
-- [ ] 1.4 Route `cmd/root.go` `makeRepo`, `checker.GetClients`,
+- [x] 1.4 Route `cmd/root.go` `makeRepo`, `checker.GetClients`,
   `pkg/scorecard` client creation, and `cmd/internal/scdiff` through
   the registry.
-- [ ] 1.5 Move the Packaging collector choice into registry entries.
-- [ ] 1.6 Tests: one per resolution scenario in the `repo-clients`
+- [x] 1.5 Move the Packaging collector choice into registry entries.
+- [x] 1.6 Tests: one per resolution scenario in the `repo-clients`
   delta, including no network request on a host match.
-- [ ] 1.7 Remove the project-list probe from GitLab's `IsValid`;
+- [x] 1.7 Remove the project-list probe from GitLab's `IsValid`;
   document `GL_HOST` for self-managed instances in the GitLab docs and
   the release notes.
 
