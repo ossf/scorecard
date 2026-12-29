@@ -42,6 +42,7 @@ const (
 var (
 	errUnexpectedStatusCode = errors.New("unexpected status code")
 	errZipNotFound          = errors.New("zip not found")
+	errNoCommits            = errors.New("repository has no commits")
 	errInvalidFilePath      = errors.New("invalid zip file: contains file path outside of target directory")
 	errFileTooLarge         = errors.New("file too large, possible zip bomb")
 )
@@ -94,7 +95,10 @@ func (z *zipHandler) setup() error {
 			}
 		}()
 
-		if err := z.getZipfile(); err != nil {
+		if err := z.getZipfile(); errors.Is(err, errNoCommits) {
+			// A repository with no commits has no files to list.
+			return
+		} else if err != nil {
 			z.errSetup = sce.WithMessage(sce.ErrScorecardInternal, err.Error())
 			return
 		}
@@ -113,6 +117,9 @@ func (z *zipHandler) getZipfile() error {
 	if err != nil {
 		return fmt.Errorf("os.MkdirTemp: %w", err)
 	}
+	// Set before the download, so cleanup removes the directory whether
+	// or not the download succeeds.
+	z.tempDir = tempDir
 	// The archive goes next to the extraction directory, not into it, so
 	// the local path holds only the repository's files.
 	repoFile, err := os.CreateTemp("", repoFilename)
@@ -162,6 +169,9 @@ func (z *zipHandler) getZipfile() error {
 		return fmt.Errorf("httpClient.Do: %w", err)
 	}
 	defer res.Body.Close()
+	if (res.StatusCode == http.StatusNotFound || res.StatusCode == http.StatusBadRequest) && z.repourl.noCommits() {
+		return errNoCommits
+	}
 	if res.StatusCode < 200 || res.StatusCode >= 300 {
 		return fmt.Errorf("client.SendRequest: %w", z.client.UnwrapError(res))
 	}
@@ -173,8 +183,6 @@ func (z *zipHandler) getZipfile() error {
 	if _, err := io.Copy(repoFile, res.Body); err != nil {
 		return fmt.Errorf("io.Copy: %w", err)
 	}
-
-	z.tempDir = tempDir
 
 	return nil
 }
