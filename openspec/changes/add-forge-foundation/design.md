@@ -193,14 +193,17 @@ fake forge server. It checks:
 - `LocalPath` is absolute and holds exactly the listed files;
 - `Close` removes the directory;
 - HTTP 400, 404, 500, a truncated body, and a corrupted archive each
-  produce an error;
+  produce an error, while a repository with no commits lists no files
+  without an error or a log message;
 - a push between commit listing and download doesn't change the files;
 - path-traversal entries abort extraction;
 - symlink and hard-link entries are never written as links;
 - a credential is dropped on a redirect to another origin.
 
 Where an existing client fails, the fix lands with the suite, so it is
-green on its first run.
+green on its first run. A client whose fix lands in a separate PR opts
+out of the failing cases instead, naming the issue that tracks the fix;
+the PR that fixes it removes the opt-out and shows the cases passing.
 
 ## Risks
 
