@@ -96,26 +96,32 @@ func isDownloadUtility(cmd []string) bool {
 }
 
 func getWgetOutputFile(cmd []string) (pathfn string, ok bool, err error) {
-	if isBinaryName("wget", cmd[0]) {
-		for i := 1; i < len(cmd)-1; i++ {
-			// Find -O output, or use the basename from url.
-			if strings.EqualFold(cmd[i], "-O") {
-				return cmd[i+1], true, nil
-			}
+	if !isBinaryName("wget", cmd[0]) {
+		return "", false, nil
+	}
+	for i := 1; i < len(cmd); i++ {
+		// lowercase -o specifies wget's log file, not the downloaded document.
+		switch {
+		case (cmd[i] == "-O" || cmd[i] == "--output-document") && i+1 < len(cmd):
+			return cmd[i+1], true, nil
+		case strings.HasPrefix(cmd[i], "--output-document=") && len(cmd[i]) > len("--output-document="):
+			return strings.TrimPrefix(cmd[i], "--output-document="), true, nil
+		case strings.HasPrefix(cmd[i], "-O") && len(cmd[i]) > len("-O"):
+			return strings.TrimPrefix(cmd[i], "-O"), true, nil
+		}
+	}
+
+	// Could not find -O / --output-document option, use the URL's name instead.
+	for i := 1; i < len(cmd); i++ {
+		if !strings.HasPrefix(cmd[i], "http") {
+			continue
 		}
 
-		// Could not find -O option, use the url's name instead.
-		for i := 1; i < len(cmd); i++ {
-			if !strings.HasPrefix(cmd[i], "http") {
-				continue
-			}
-
-			u, err := url.Parse(cmd[i])
-			if err != nil {
-				return "", false, sce.WithMessage(sce.ErrScorecardInternal, fmt.Sprintf("url.Parse: %v", err))
-			}
-			return path.Base(u.Path), true, nil
+		u, err := url.Parse(cmd[i])
+		if err != nil {
+			return "", false, sce.WithMessage(sce.ErrScorecardInternal, fmt.Sprintf("url.Parse: %v", err))
 		}
+		return path.Base(u.Path), true, nil
 	}
 	return "", false, nil
 }
