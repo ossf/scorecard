@@ -32,16 +32,17 @@ and GitLab SHALL be supported, and Azure DevOps SHALL be experimental.
 
 ### Requirement: Deprecated Forge Warning
 
-When Scorecard scans a repository on a forge in the deprecated tier,
-it SHALL print a warning on stderr. The warning SHALL name the forge
-and say that support is deprecated and will be removed in a later
+When a repository argument resolves to a forge in the deprecated
+tier, Scorecard SHALL print a warning on stderr, alongside the tier
+check that resolution applies. The warning SHALL name the forge and
+say that support is deprecated and will be removed in a later
 release.
 
 #### Scenario: Scan of a deprecated forge
 
 - **GIVEN** a forge in the deprecated tier
 - **AND** `SCORECARD_EXPERIMENTAL` is set
-- **WHEN** a repository on that forge is scanned
+- **WHEN** a repository argument on that forge is scanned
 - **THEN** the scan runs
 - **AND** stderr carries a warning naming the forge as deprecated
 

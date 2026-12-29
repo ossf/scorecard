@@ -27,8 +27,9 @@ Target state:
 
 - **Tiers.** Each registered forge is experimental, supported, or
   deprecated. Experimental and deprecated forges resolve only with
-  `SCORECARD_EXPERIMENTAL`. A deprecated forge prints a warning on
-  every scan. GitHub and GitLab are supported; Azure DevOps is
+  `SCORECARD_EXPERIMENTAL`. A deprecated forge prints a warning
+  whenever a repository resolves to it, as every Scorecard command
+  does for each scan. GitHub and GitLab are supported; Azure DevOps is
   experimental.
 - **Process in `docs/forges.md`.** A new forge-onboarding document
   gives the proposal, entry, graduation, and deprecation criteria. It

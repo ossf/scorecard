@@ -22,8 +22,8 @@ issue, so anyone can see why a forge has the status it does.
   `SCORECARD_EXPERIMENTAL` is set.
 - **Supported:** the client runs by default.
 - **Deprecated:** the client runs only when `SCORECARD_EXPERIMENTAL` is
-  set, prints a warning on every scan, and is removed in a later
-  release.
+  set, prints a warning whenever a repository resolves to the forge,
+  and is removed in a later release.
 
 Work to move a forge between tiers falls on that forge's contributors.
 The one recurring maintainer task is closing forge proposals that won't
