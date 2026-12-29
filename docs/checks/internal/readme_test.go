@@ -225,6 +225,35 @@ func TestCheckSupportTable(t *testing.T) {
 			},
 		},
 		{
+			name: "separator without trailing pipe",
+			in:   readme(newHeader, strings.TrimSuffix(newSep, " |"), rowA, rowB),
+		},
+		{
+			name: "aligned hand-written separator",
+			in:   readme(newHeader, strings.Replace(newSep, "| ---------- |", "| :--------: |", 1), rowA, rowB),
+		},
+		{
+			name: "status separator emptied",
+			in:   readme(newHeader, "---- | ----------- | ---------- | -------------- | --- |  | --- |", rowA, rowB),
+			want: []string{
+				`README check table is out of date; run make generate-docs: line 5: the separator above local is "", want "---"`,
+			},
+		},
+		{
+			name: "separator cell missing",
+			in:   readme(newHeader, "---- | ----------- | ---------- | -------------- | --- | --- |", rowA, rowB),
+			want: []string{
+				"README check table: line 5, the separator row, has 6 cells, want 7 to match the header",
+			},
+		},
+		{
+			name: "hand-written separator not a delimiter",
+			in:   readme(newHeader, strings.Replace(newSep, "| ---------- |", "| == == |", 1), rowA, rowB),
+			want: []string{
+				`README check table: line 5: the separator above Risk Level is "== ==", want dashes with optional colons`,
+			},
+		},
+		{
 			name: "no markers",
 			in:   newHeader + "\n" + newSep + "\n" + rowA + "\n" + rowB + "\n",
 			want: []string{

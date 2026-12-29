@@ -45,8 +45,9 @@ var (
 	// when the table differs from the declarations.
 	ErrTableDrift = errors.New("README check table is out of date; run make generate-docs")
 
-	reNameCell = regexp.MustCompile(`^\[([^\]]+)\]\([^)]*\)$`)
-	reNotSlug  = regexp.MustCompile(`[^a-z0-9 _-]`)
+	reNameCell  = regexp.MustCompile(`^\[([^\]]+)\]\([^)]*\)$`)
+	reDelimiter = regexp.MustCompile(`^:?-+:?$`)
+	reNotSlug   = regexp.MustCompile(`[^a-z0-9 _-]`)
 )
 
 // GapHeading returns the heading of check's gap text for repository type t
@@ -279,6 +280,47 @@ func (tbl *checkTable) replaceStatus(line int, cells, values []string) {
 	tbl.lines[line] = append([]byte(strings.Join(out, "|")), eol...)
 }
 
+// statusDelimiter is the separator cell UpdateSupportTable writes above
+// each status column.
+const statusDelimiter = "---"
+
+// columns returns cells without the empty cell a trailing pipe makes.
+func columns(cells []string) []string {
+	if n := len(cells); n > 1 && strings.TrimSpace(cells[n-1]) == "" {
+		return cells[:n-1]
+	}
+	return cells
+}
+
+// checkSeparator returns an error unless the separator row has one cell
+// per header column, each hand-written cell is a Markdown delimiter, and
+// each status cell is the one UpdateSupportTable writes. Otherwise the
+// table may not render.
+func (tbl *checkTable) checkSeparator() []error {
+	line := tbl.separatorLine + 1
+	cells := columns(splitCells(strings.TrimRight(string(tbl.lines[tbl.separatorLine]), "\r\n")))
+	if got, want := len(cells), len(columns(tbl.header)); got != want {
+		return []error{fmt.Errorf("%w: line %d, the separator row, has %d cells, want %d to match the header",
+			errTable, line, got, want)}
+	}
+	var errs []error
+	for i, c := range cells {
+		c = strings.TrimSpace(c)
+		if i >= fixedColumns && i < fixedColumns+tbl.statusColumns {
+			if c != statusDelimiter {
+				errs = append(errs, fmt.Errorf("%w: line %d: the separator above %s is %q, want %q",
+					ErrTableDrift, line, strings.TrimSpace(tbl.header[i]), c, statusDelimiter))
+			}
+			continue
+		}
+		if !reDelimiter.MatchString(c) {
+			errs = append(errs, fmt.Errorf("%w: line %d: the separator above %s is %q, want dashes with optional colons",
+				errTable, line, strings.TrimSpace(tbl.header[i]), c))
+		}
+	}
+	return errs
+}
+
 // typeNames returns the declared repository types, in order.
 func typeNames(d checksupport.Declarations) []string {
 	names := make([]string, len(d))
@@ -319,7 +361,7 @@ func UpdateSupportTable(readme []byte, d checksupport.Declarations) ([]byte, err
 	}
 	dashes := make([]string, len(d))
 	for i := range dashes {
-		dashes[i] = "---"
+		dashes[i] = statusDelimiter
 	}
 	tbl.replaceStatus(tbl.separatorLine, separator, dashes)
 	for _, row := range tbl.rows {
@@ -331,7 +373,8 @@ func UpdateSupportTable(readme []byte, d checksupport.Declarations) ([]byte, err
 // CheckSupportTable returns an error for each difference between the
 // README check table and the declarations: status columns that aren't the
 // declared repository types in order, each check and repository type whose
-// cell differs from the declared status, and the row errors
+// cell differs from the declared status, a separator row that doesn't
+// match the header or the generated status delimiters, and the row errors
 // UpdateSupportTable reports.
 func CheckSupportTable(readme []byte, d checksupport.Declarations) []error {
 	tbl, err := parseTable(readme)
@@ -342,6 +385,7 @@ func CheckSupportTable(readme []byte, d checksupport.Declarations) []error {
 	if got, want := tbl.statusCells(tbl.header), typeNames(d); !slices.Equal(got, want) {
 		return append(errs, fmt.Errorf("%w: status columns are %q, want %q", ErrTableDrift, got, want))
 	}
+	errs = append(errs, tbl.checkSeparator()...)
 	for _, row := range tbl.rows {
 		got := tbl.statusCells(row.cells)
 		want := rowValues(d, row.check)
