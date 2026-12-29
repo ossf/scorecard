@@ -42,6 +42,9 @@ const (
 var (
 	errTarballNotFound  = errors.New("tarball not found")
 	errTarballCorrupted = errors.New("corrupted tarball")
+	errNotFound         = errors.New("not found")
+	errHTTPStatus       = errors.New("unexpected HTTP status")
+	errNoCommits        = errors.New("repository has no commits")
 	errZipSlip          = errors.New("ZipSlip path detected")
 	errTooManyRedirects = errors.New("stopped after 10 redirects")
 )
@@ -78,7 +81,8 @@ type tarballHandler struct {
 	tempDir     string
 	tempTarFile string
 	files       []string
-	// extracted is set once the tarball has been extracted into tempDir.
+	// extracted is set once tempDir holds the repository's files: the
+	// extracted tarball, or none for a repository with no commits.
 	extracted bool
 }
 
@@ -113,8 +117,10 @@ func (handler *tarballHandler) setup() error {
 		}()
 
 		// setup tem dir/files and download repo tarball.
-		if err := handler.getTarball(); errors.Is(err, errTarballNotFound) {
-			log.Printf("unable to get tarball %v. Skipping...", err)
+		if err := handler.getTarball(); errors.Is(err, errNoCommits) {
+			// A repository with no commits has no files to list, and its
+			// local path is the empty extraction directory.
+			handler.extracted = true
 			return
 		} else if err != nil {
 			handler.errSetup = sce.WithMessage(sce.ErrScorecardInternal, err.Error())
@@ -122,9 +128,7 @@ func (handler *tarballHandler) setup() error {
 		}
 
 		// extract file names and content from tarball.
-		if err := handler.extractTarball(); errors.Is(err, errTarballCorrupted) {
-			log.Printf("unable to extract tarball %v. Skipping...", err)
-		} else if err != nil {
+		if err := handler.extractTarball(); err != nil {
 			handler.errSetup = sce.WithMessage(sce.ErrScorecardInternal, err.Error())
 		}
 	})
@@ -147,16 +151,23 @@ func (handler *tarballHandler) getTarball() error {
 	if err != nil {
 		return fmt.Errorf("os.MkdirTemp: %w", err)
 	}
+	// Set before the download, so cleanup removes the directory whether
+	// or not the download succeeds.
+	handler.tempDir = tempDir
 	// The archive and the CI lint response go next to the extraction
 	// directory, not into it, so the local path holds only the listed
 	// files.
 	repoFile, err := os.CreateTemp("", repoFilename)
 	if err != nil {
-		return fmt.Errorf("%w io.Copy: %w", errTarballNotFound, err)
+		return fmt.Errorf("os.CreateTemp: %w", err)
 	}
 	defer repoFile.Close()
 	handler.tempTarFile = repoFile.Name()
 	err = handler.apiFunction(url, tempDir, repoFile)
+	// A 400 or 404 is expected only for a repository with no commits.
+	if errors.Is(err, errNotFound) && handler.repourl.noCommits() {
+		return errNoCommits
+	}
 	if err != nil {
 		return fmt.Errorf("gitlab.apiFunction: %w", err)
 	}
@@ -169,18 +180,20 @@ func (handler *tarballHandler) getTarball() error {
 	}
 	defer os.Remove(ciFile.Name())
 	defer ciFile.Close()
-	err = handler.apiFunction(url, tempDir, ciFile)
-	if err != nil {
-		return fmt.Errorf("gitlab.apiFunction: %w", err)
-	}
-	byteValue, err := os.ReadFile(ciFile.Name())
-	if err != nil {
-		return fmt.Errorf("os.ReadFile: %w", err)
-	}
+	// A failed CI lint request leaves the merged CI file empty and the
+	// download continues. CI lint can return 401 or 403 for a readable
+	// repository, such as one with CI/CD disabled or private pipelines.
+	// Only the Packaging check reads the file, and it doesn't run on
+	// GitLab; revisit this if Packaging is ever enabled for GitLab.
 	var result gitLabLint
-	err = json.Unmarshal(byteValue, &result)
-	if err != nil {
-		return fmt.Errorf("json.Unmarshal: %w", err)
+	if err := handler.apiFunction(url, tempDir, ciFile); err == nil {
+		byteValue, err := os.ReadFile(ciFile.Name())
+		if err != nil {
+			return fmt.Errorf("os.ReadFile: %w", err)
+		}
+		if err := json.Unmarshal(byteValue, &result); err != nil {
+			result = gitLabLint{}
+		}
 	}
 
 	ciYaml, err := os.Create(tempDir + "/gitlabscorecard_flattened_ci.yaml")
@@ -196,8 +209,6 @@ func (handler *tarballHandler) getTarball() error {
 	if err != nil {
 		return fmt.Errorf("os.File.Sync: %w", err)
 	}
-
-	handler.tempDir = tempDir
 
 	filename := strings.TrimPrefix(ciYaml.Name(), filepath.Clean(handler.tempDir)+string(os.PathSeparator))
 	handler.files = append(handler.files, filepath.ToSlash(filename))
@@ -232,18 +243,22 @@ func (handler *tarballHandler) apiFunction(url, tempDir string, repoFile *os.Fil
 	client.CheckRedirect = checkTokenRedirect
 	resp, err := client.Do(req)
 	if err != nil {
-		return fmt.Errorf("%w io.Copy: %w", errTarballNotFound, err)
+		return fmt.Errorf("http.Client.Do: %w", err)
 	}
 	defer resp.Body.Close()
 
-	// Handler 400/404 errors.
+	// A failed HTTP response is not the content requested, so it is never
+	// written to repoFile.
 	switch resp.StatusCode {
+	case http.StatusOK:
 	case http.StatusNotFound, http.StatusBadRequest:
-		return fmt.Errorf("%w io.Copy: %w", errTarballNotFound, err)
+		return fmt.Errorf("%w (HTTP %d): %s", errNotFound, resp.StatusCode, url)
+	default:
+		return fmt.Errorf("%w %d: %s", errHTTPStatus, resp.StatusCode, url)
 	}
 	if _, err := io.Copy(repoFile, resp.Body); err != nil {
-		// If the incoming tarball is corrupted or the server times out.
-		return fmt.Errorf("%w io.Copy: %w", errTarballNotFound, err)
+		// This can happen if the connection drops or the server times out.
+		return fmt.Errorf("io.Copy: %w", err)
 	}
 	return nil
 }

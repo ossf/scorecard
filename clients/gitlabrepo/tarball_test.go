@@ -19,14 +19,21 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
 
 	"github.com/google/go-cmp/cmp"
 	"github.com/google/go-cmp/cmp/cmpopts"
+	gitlab "gitlab.com/gitlab-org/api/client-go"
+
+	"github.com/ossf/scorecard/v5/clients"
+	sce "github.com/ossf/scorecard/v5/errors"
 )
 
 type listfileTest struct {
@@ -275,5 +282,178 @@ func TestCloseRemovesExtractedTarball(t *testing.T) {
 	}
 	if _, err := os.Stat(localPath); !errors.Is(err, fs.ErrNotExist) {
 		t.Errorf("local path after Close: Stat error = %v, want not exist", err)
+	}
+}
+
+// servedHandler returns a handler whose requests go to srv, for project 42
+// initialized at commitSHA with HEAD pinned to pinnedSHA. The handler is
+// cleaned up when the test ends.
+func servedHandler(t *testing.T, srv *httptest.Server, commitSHA, pinnedSHA string) *tarballHandler {
+	t.Helper()
+	repourl := &Repo{host: "gitlab.example", commitSHA: commitSHA, pinnedSHA: pinnedSHA}
+	h := &tarballHandler{baseURL: srv.URL}
+	h.init(t.Context(), repourl, &gitlab.Project{ID: 42}, repourl.fileRef())
+	t.Cleanup(func() {
+		if err := h.cleanup(); err != nil {
+			t.Error(err)
+		}
+	})
+	return h
+}
+
+func TestSetupMissingArchive(t *testing.T) {
+	t.Parallel()
+	const sha = "0123456789abcdef0123456789abcdef01234567"
+	tests := []struct {
+		name      string
+		commitSHA string
+		pinnedSHA string
+		status    int
+		wantErr   bool
+	}{
+		{name: "no commits, 404", commitSHA: clients.HeadSHA, status: http.StatusNotFound},
+		{name: "no commits, 400", commitSHA: clients.HeadSHA, status: http.StatusBadRequest},
+		{name: "HEAD with commits", commitSHA: clients.HeadSHA, pinnedSHA: sha, status: http.StatusNotFound, wantErr: true},
+		{name: "commit SHA", commitSHA: sha, status: http.StatusNotFound, wantErr: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				http.Error(w, http.StatusText(tt.status), tt.status)
+			}))
+			t.Cleanup(srv.Close)
+			h := servedHandler(t, srv, tt.commitSHA, tt.pinnedSHA)
+
+			files, err := h.listFiles(func(string) (bool, error) { return true, nil })
+			if (err != nil) != tt.wantErr {
+				t.Fatalf("listFiles() error = %v, wantErr %t", err, tt.wantErr)
+			}
+			if tt.wantErr && !errors.Is(err, sce.ErrScorecardInternal) {
+				t.Errorf("listFiles() error = %v, want %v", err, sce.ErrScorecardInternal)
+			}
+			if len(files) != 0 {
+				t.Errorf("listFiles() = %q, want no files", files)
+			}
+
+			path, err := h.getLocalPath()
+			if tt.wantErr {
+				if err == nil {
+					t.Errorf("getLocalPath() = %q, nil error; want the download failure", path)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("getLocalPath(): %v, want an empty directory", err)
+			}
+			entries, err := os.ReadDir(path)
+			if err != nil {
+				t.Fatalf("reading the local path: %v", err)
+			}
+			if len(entries) != 0 {
+				t.Errorf("local path %s holds %d entries, want none", path, len(entries))
+			}
+		})
+	}
+}
+
+// ciLintHandler returns a handler for a project with commits whose archive
+// is testdata/basic.tar.gz and whose CI lint requests lint answers.
+func ciLintHandler(t *testing.T, lint http.HandlerFunc) *tarballHandler {
+	t.Helper()
+	archive, err := os.ReadFile("testdata/basic.tar.gz")
+	if err != nil {
+		t.Fatal(err)
+	}
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /api/v4/projects/42/repository/archive.tar.gz", func(w http.ResponseWriter, _ *http.Request) {
+		if _, err := w.Write(archive); err != nil {
+			t.Errorf("write archive: %v", err)
+		}
+	})
+	mux.HandleFunc("GET /api/v4/projects/42/ci/lint", lint)
+	srv := httptest.NewServer(mux)
+	t.Cleanup(srv.Close)
+	return servedHandler(t, srv, clients.HeadSHA, "0123456789abcdef0123456789abcdef01234567")
+}
+
+func TestSetupCILintWithoutMergedYAML(t *testing.T) {
+	t.Parallel()
+	// A project with no CI configuration gets a 200 response with lint
+	// errors and no merged YAML.
+	h := ciLintHandler(t, func(w http.ResponseWriter, _ *http.Request) {
+		fmt.Fprint(w, `{"valid":false,"merged_yaml":"","errors":["no CI configuration"],"warnings":[]}`)
+	})
+
+	files, err := h.listFiles(func(string) (bool, error) { return true, nil })
+	if err != nil {
+		t.Fatalf("listFiles(): %v", err)
+	}
+	want := []string{"file0", "dir1/file1", "dir1/dir2/file2", "gitlabscorecard_flattened_ci.yaml"}
+	if !cmp.Equal(want, files, cmpopts.SortSlices(isSortedString)) {
+		t.Errorf("listFiles() = %q, want %q", files, want)
+	}
+}
+
+func TestSetupCILintFailure(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		lint http.HandlerFunc
+		name string
+	}{
+		{name: "401", lint: statusHandler(http.StatusUnauthorized)},
+		{name: "403", lint: statusHandler(http.StatusForbidden)},
+		{name: "404", lint: statusHandler(http.StatusNotFound)},
+		{name: "503", lint: statusHandler(http.StatusServiceUnavailable)},
+		{
+			name: "dropped connection",
+			lint: func(w http.ResponseWriter, _ *http.Request) {
+				w.Header().Set("Content-Length", "1024")
+				fmt.Fprint(w, `{"merged_yaml":"stages: [build]\n",`)
+				if f, ok := w.(http.Flusher); ok {
+					f.Flush()
+				}
+				panic(http.ErrAbortHandler)
+			},
+		},
+		{
+			name: "invalid JSON body",
+			lint: func(w http.ResponseWriter, _ *http.Request) {
+				fmt.Fprint(w, "<html><body>Service temporarily unavailable</body></html>")
+			},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			h := ciLintHandler(t, tt.lint)
+
+			files, err := h.listFiles(func(string) (bool, error) { return true, nil })
+			if err != nil {
+				t.Fatalf("listFiles(): %v, want no error for a failed CI lint request", err)
+			}
+			const ciFile = "gitlabscorecard_flattened_ci.yaml"
+			if !slices.Contains(files, ciFile) {
+				t.Fatalf("listFiles() = %q, want %s listed", files, ciFile)
+			}
+			f, err := h.getFile(ciFile)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer f.Close()
+			content, err := io.ReadAll(f)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(content) != 0 {
+				t.Errorf("%s = %q, want it empty", ciFile, content)
+			}
+		})
+	}
+}
+
+func statusHandler(status int) http.HandlerFunc {
+	return func(w http.ResponseWriter, _ *http.Request) {
+		http.Error(w, `{"message":"`+http.StatusText(status)+`"}`, status)
 	}
 }
