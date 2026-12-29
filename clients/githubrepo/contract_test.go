@@ -15,8 +15,11 @@
 package githubrepo
 
 import (
+	"net/http"
 	"net/url"
 	"testing"
+
+	"github.com/shurcooL/githubv4"
 
 	"github.com/ossf/scorecard/v5/clients"
 	"github.com/ossf/scorecard/v5/internal/forgetest"
@@ -44,6 +47,8 @@ func TestClientContract(t *testing.T) {
 				t.Fatal(err)
 			}
 			c.repoClient.BaseURL = base
+			c.graphClient.client = githubv4.NewEnterpriseClient(srv.URL+"/graphql",
+				&http.Client{Transport: tokenTransport{}})
 			repo, err := MakeGithubRepo(forgetest.Owner + "/" + forgetest.Repo)
 			if err != nil {
 				t.Fatal(err)
