@@ -26,9 +26,6 @@ import (
 func TestClientContract(t *testing.T) {
 	forgetest.Run(t, forgetest.Harness{
 		Forge: "GitHub",
-		OptOuts: map[forgetest.Gap]string{
-			forgetest.GapDownloadFailures: "#5558",
-		},
 		Parallel: true,
 		NewClient: func(t *testing.T, srv *forgetest.Server) (clients.RepoClient, clients.Repo) {
 			t.Helper()
