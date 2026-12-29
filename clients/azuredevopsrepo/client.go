@@ -88,7 +88,11 @@ func (c *Client) InitRepo(inputRepo clients.Repo, commitSHA string, commitDepth 
 		c.commitDepth = commitDepth
 	}
 
-	branch := strings.TrimPrefix(*repo.DefaultBranch, "refs/heads/")
+	// A repository with no commits has no default branch.
+	var branch string
+	if repo.DefaultBranch != nil {
+		branch = strings.TrimPrefix(*repo.DefaultBranch, "refs/heads/")
+	}
 
 	c.repourl = &Repo{
 		scheme:        azdoRepo.scheme,
@@ -141,13 +145,16 @@ func (c *Client) InitRepo(inputRepo clients.Repo, commitSHA string, commitDepth 
 
 // resolveHead returns the commit the default branch points to, so files
 // and the reported commit come from the same commit even if a push lands
-// during the scan. A missing branch has nothing to pin and returns ""
-// with no error.
+// during the scan. A missing branch, or none in a repository with no
+// commits, has nothing to pin and returns "" with no error.
 func resolveHead(
 	ctx context.Context,
 	getBranch func(context.Context, git.GetBranchArgs) (*git.GitBranchStats, error),
 	repoID, branch string,
 ) (string, error) {
+	if branch == "" {
+		return "", nil
+	}
 	b, err := getBranch(ctx, git.GetBranchArgs{RepositoryId: &repoID, Name: &branch})
 	if err != nil {
 		var wrapped azuredevops.WrappedError
