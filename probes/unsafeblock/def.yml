@@ -40,7 +40,3 @@ ecosystem:
     - go
     - c#
     - java
-  clients:
-    - github  
-    - gitlab  
-    - localdir  

@@ -144,10 +144,11 @@ The known cost: the status list is still kept by hand. Typed names and
 the validation test make a mistake fail the build instead of dropping
 a check silently.
 
-The probe `ecosystem.clients` field duplicates this data. Code reads it
-only to validate its values when a probe definition loads
-(`finding/probe.go:182-188`); nothing gates on it. It is generated from
-the declarations or deleted.
+The probe `ecosystem.clients` field duplicated this data. Code read it
+only to validate its values when a probe definition loaded; nothing
+gated on it, and no probe listed Azure DevOps. It is deleted rather
+than generated: the declarations are per check, so generating it would
+need a new rule for probes that serve several checks.
 
 ### 3. Snapshot rules
 

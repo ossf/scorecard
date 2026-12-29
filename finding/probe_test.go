@@ -50,6 +50,23 @@ func Test_probeFromBytes(t *testing.T) {
 			},
 		},
 		{
+			name: "clients field is ignored",
+			id:   "legacy-clients",
+			path: "testdata/legacy-clients.yml",
+			probe: &probe{
+				ID:             "legacy-clients",
+				Short:          "short description",
+				Implementation: "impl1 impl2\n",
+				Motivation:     "mot1 mot2\n",
+				Remediation: &Remediation{
+					Text:     "step1\nstep2 https://www.google.com/something",
+					Markdown: "step1\nstep2 [google.com](https://www.google.com/something)",
+					Effort:   RemediationEffortLow,
+				},
+				RemediateOnOutcome: OutcomeFalse,
+			},
+		},
+		{
 			name: "mismatch probe ID",
 			id:   "mismatch-id",
 			path: "testdata/all-fields.yml",
@@ -82,12 +99,6 @@ func Test_probeFromBytes(t *testing.T) {
 			name: "invalid language",
 			id:   "invalid-language",
 			path: "testdata/invalid-language.yml",
-			err:  errInvalid,
-		},
-		{
-			name: "invalid client",
-			id:   "invalid-client",
-			path: "testdata/invalid-client.yml",
 			err:  errInvalid,
 		},
 		{
