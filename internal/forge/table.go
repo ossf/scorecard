@@ -40,9 +40,13 @@ func table(entries []Entry) string {
 	b.WriteString("| Forge | Tier | Hosts matched without a request |\n")
 	b.WriteString("| --- | --- | --- |\n")
 	for i := range entries {
-		fmt.Fprintf(&b, "| %s | %s | %s |\n", entries[i].Name, entries[i].Tier, strings.Join(entries[i].Hosts, ", "))
+		b.WriteString(row(&entries[i]) + "\n")
 	}
 	return b.String()
+}
+
+func row(e *Entry) string {
+	return fmt.Sprintf("| %s | %s | %s |", e.Name, e.Tier, strings.Join(e.Hosts, ", "))
 }
 
 // ReplaceTable returns doc with the text between TableBegin and TableEnd
@@ -52,11 +56,71 @@ func ReplaceTable(doc string) (string, error) {
 }
 
 func replaceTable(doc, tbl string) (string, error) {
+	begin, end, err := tableBounds(doc)
+	if err != nil {
+		return "", err
+	}
+	return doc[:begin] + "\n\n" + tbl + "\n" + doc[end:], nil
+}
+
+// StaleForges names the forges whose row in doc's forge table differs from
+// the registry or is missing, then any forge the table lists that the
+// registry lacks. A table that differs only in its header or row order
+// names none.
+func StaleForges(doc string) ([]string, error) {
+	return staleForges(doc, registry)
+}
+
+func staleForges(doc string, entries []Entry) ([]string, error) {
+	begin, end, err := tableBounds(doc)
+	if err != nil {
+		return nil, err
+	}
+	rows := map[string]string{}
+	var listed []string
+	for _, line := range strings.Split(doc[begin:end], "\n") {
+		if name, ok := rowForge(line); ok {
+			rows[name] = strings.TrimSpace(line)
+			listed = append(listed, name)
+		}
+	}
+	var stale []string
+	for i := range entries {
+		name := entries[i].Name
+		if got, ok := rows[name]; !ok || got != row(&entries[i]) {
+			stale = append(stale, name)
+		}
+		delete(rows, name)
+	}
+	for _, name := range listed {
+		if _, ok := rows[name]; ok {
+			stale = append(stale, name)
+			delete(rows, name)
+		}
+	}
+	return stale, nil
+}
+
+// rowForge returns the forge a table row names, skipping the header and
+// separator rows.
+func rowForge(line string) (string, bool) {
+	cells := strings.Split(strings.TrimSpace(line), "|")
+	if len(cells) < 3 || cells[0] != "" {
+		return "", false
+	}
+	name := strings.TrimSpace(cells[1])
+	if name == "" || name == "Forge" || strings.Trim(name, "-: ") == "" {
+		return "", false
+	}
+	return name, true
+}
+
+// tableBounds returns the offsets just after TableBegin and at TableEnd.
+func tableBounds(doc string) (int, int, error) {
 	begin := strings.Index(doc, TableBegin)
 	end := strings.Index(doc, TableEnd)
 	if begin < 0 || end < begin {
-		return "", fmt.Errorf("%w: want %q before %q", errTableMarkers, TableBegin, TableEnd)
+		return 0, 0, fmt.Errorf("%w: want %q before %q", errTableMarkers, TableBegin, TableEnd)
 	}
-	head := doc[:begin+len(TableBegin)]
-	return head + "\n\n" + tbl + "\n" + doc[end:], nil
+	return begin + len(TableBegin), end, nil
 }

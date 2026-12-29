@@ -22,6 +22,7 @@ import (
 	"flag"
 	"fmt"
 	"os"
+	"strings"
 
 	"github.com/ossf/scorecard/v5/internal/forge"
 )
@@ -54,6 +55,13 @@ func run(path string, check bool) error {
 		return nil
 	}
 	if check {
+		names, err := forge.StaleForges(string(b))
+		if err != nil {
+			return fmt.Errorf("%s: %w", path, err)
+		}
+		if len(names) > 0 {
+			return fmt.Errorf("%s: %w: rows differ for %s", path, errStale, strings.Join(names, ", "))
+		}
 		return fmt.Errorf("%s: %w", path, errStale)
 	}
 	if err := os.WriteFile(path, []byte(updated), 0o600); err != nil {

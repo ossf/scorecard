@@ -22,8 +22,8 @@
   with documented gaps (gap text links #3067); checks that don't run
   on GitLab (Contributors, Packaging, Signed-Releases) to their
   declared status.
-- [ ] 2.5 Extend `make validate-docs` with drift checks for both
-  tables. README table here; forge table with 2.2.
+- [x] 2.5 Extend `make validate-docs` with drift checks for both
+  tables.
 
 ## 3. Proposal template
 

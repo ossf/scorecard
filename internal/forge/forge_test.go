@@ -451,6 +451,42 @@ func TestRegistryTiers(t *testing.T) {
 	}
 }
 
+func TestStaleForges(t *testing.T) {
+	t.Parallel()
+	reg := entries(&fakeForge{name: "A"}, &fakeForge{name: "B", exp: true})
+	doc := func(rows ...string) string {
+		return "intro\n\n" + TableBegin + "\n\n" +
+			"| Forge | Tier | Hosts matched without a request |\n| --- | --- | --- |\n" +
+			strings.Join(rows, "\n") + "\n\n" + TableEnd + "\n"
+	}
+	rowA, rowB := row(&reg[0]), row(&reg[1])
+	tests := []struct {
+		wantErr error
+		name    string
+		doc     string
+		want    []string
+	}{
+		{name: "current", doc: doc(rowA, rowB)},
+		{name: "reordered", doc: doc(rowB, rowA)},
+		{name: "tier changed", doc: doc(rowA, "| B | supported |  |"), want: []string{"B"}},
+		{name: "row missing", doc: doc(rowB), want: []string{"A"}},
+		{name: "unknown forge", doc: doc(rowA, rowB, "| C | supported |  |"), want: []string{"C"}},
+		{name: "no markers", doc: "intro\n", wantErr: errTableMarkers},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			got, err := staleForges(tt.doc, reg)
+			if !errors.Is(err, tt.wantErr) {
+				t.Fatalf("staleForges() error = %v, want %v", err, tt.wantErr)
+			}
+			if !slices.Equal(got, tt.want) {
+				t.Errorf("staleForges() = %q, want %q", got, tt.want)
+			}
+		})
+	}
+}
+
 func TestReplaceTable(t *testing.T) {
 	t.Parallel()
 	tbl := table(entries(&fakeForge{name: "A"}))
