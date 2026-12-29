@@ -106,6 +106,7 @@ type contractCase struct {
 var contractCases = []contractCase{
 	{name: "local path holds the listed files and Close removes it", run: testLocalSnapshot, gap: GapLocalSnapshot},
 	{name: "files come from the commit resolved at InitRepo", run: testPinnedCommit},
+	{name: "first listed commit is the one resolved at InitRepo", run: testFirstListedCommit},
 	{name: "path traversal entry aborts extraction", run: testPathTraversal},
 	{name: "link entries are not written as links", run: testLinkEntries},
 	{name: "nothing is written through a symlinked directory", run: testWriteThroughSymlink},
@@ -291,6 +292,25 @@ func testPinnedCommit(t *testing.T, h Harness) {
 		if got := readFile(t, c, name); got == pushedBody {
 			t.Errorf("%s = %q, from the commit pushed after InitRepo", name, got)
 		}
+	}
+}
+
+func testFirstListedCommit(t *testing.T, h Harness) {
+	t.Helper()
+	srv, c := start(t, h, []Entry{{Name: readme, Body: pinnedBody}})
+	pinned := srv.Head()
+	// A push lands between InitRepo, which resolved HEAD, and the listing.
+	srv.Push([]Entry{{Name: readme, Body: pushedBody}})
+
+	commits, err := c.ListCommits()
+	if err != nil {
+		t.Fatalf("ListCommits: %v", err)
+	}
+	if len(commits) == 0 {
+		t.Fatal("ListCommits() listed no commits")
+	}
+	if got := commits[0].SHA; got != pinned {
+		t.Errorf("first listed commit = %s, want %s resolved at InitRepo", got, pinned)
 	}
 }
 

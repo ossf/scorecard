@@ -75,9 +75,11 @@ const (
 type Server struct {
 	*httptest.Server
 	// target serves redirected archive requests from another origin.
-	target        *httptest.Server
-	commits       map[string][]Entry
-	head          string
+	target  *httptest.Server
+	commits map[string][]Entry
+	head    string
+	// order is every pushed commit's SHA, oldest first.
+	order         []string
 	atOrigin      []string
 	atTarget      []string
 	archiveStatus int
@@ -117,6 +119,7 @@ func (s *Server) Push(entries []Entry) string {
 	defer s.mu.Unlock()
 	sha := fmt.Sprintf("%040x", len(s.commits)+1)
 	s.commits[sha] = entries
+	s.order = append(s.order, sha)
 	s.head = sha
 	return sha
 }
@@ -194,6 +197,27 @@ func (s *Server) snapshot(ref string) ([]Entry, string, bool) {
 	return entries, ref, ok
 }
 
+// history returns the commits reachable from ref, newest first, as the
+// default branch's history is linear.
+func (s *Server) history(ref string) ([]string, bool) {
+	_, sha, ok := s.snapshot(ref)
+	if !ok {
+		return nil, false
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var shas []string
+	for i := len(s.order) - 1; i >= 0; i-- {
+		if s.order[i] == sha || len(shas) > 0 {
+			shas = append(shas, s.order[i])
+		}
+	}
+	return shas, true
+}
+
+// commitDate is the date every fake commit was made.
+const commitDate = "2026-01-02T03:04:05Z"
+
 func (s *Server) handler(isTarget bool) http.Handler {
 	mux := http.NewServeMux()
 
@@ -218,6 +242,29 @@ func (s *Server) handler(isTarget bool) http.Handler {
 			return
 		}
 		fmt.Fprint(w, sha)
+	})
+	// GitHub GraphQL API, with the client's endpoint set to the server.
+	// It answers the commit history query at the commit expression.
+	mux.HandleFunc("POST /graphql", func(w http.ResponseWriter, r *http.Request) {
+		var q struct {
+			Variables struct {
+				CommitExpression string `json:"commitExpression"`
+			} `json:"variables"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&q); err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+		// An expression that names no commit resolves to a null object.
+		var object any
+		if shas, ok := s.history(strings.TrimPrefix(q.Variables.CommitExpression, "heads/")); ok {
+			nodes := make([]map[string]any, len(shas))
+			for i, sha := range shas {
+				nodes[i] = map[string]any{"oid": sha, "committedDate": commitDate, "message": "commit " + sha}
+			}
+			object = map[string]any{"history": map[string]any{"nodes": nodes}}
+		}
+		writeJSON(w, map[string]any{"data": map[string]any{"repository": map[string]any{"object": object}}})
 	})
 	mux.HandleFunc("GET /repos/{owner}/{repo}/tarball/{ref...}", func(w http.ResponseWriter, r *http.Request) {
 		s.serveArchive(w, r, isTarget, r.PathValue("ref"), func(sha string, entries []Entry) ([]byte, error) {
@@ -245,6 +292,24 @@ func (s *Server) handler(isTarget bool) http.Handler {
 			return
 		}
 		writeJSON(w, map[string]any{nameKey: Branch, "commit": map[string]any{"id": sha}})
+	})
+	mux.HandleFunc("GET /api/v4/projects/{id}/repository/commits", func(w http.ResponseWriter, r *http.Request) {
+		shas, ok := s.history(r.URL.Query().Get("ref_name"))
+		if !ok {
+			http.NotFound(w, r)
+			return
+		}
+		commits := make([]map[string]any, len(shas))
+		for i, sha := range shas {
+			commits[i] = map[string]any{"id": sha, "committed_date": commitDate, "message": "commit " + sha}
+		}
+		writeJSON(w, commits)
+	})
+	// GitLab GraphQL API: the merge requests ListCommits pairs with commits.
+	mux.HandleFunc("POST /api/graphql", func(w http.ResponseWriter, r *http.Request) {
+		writeJSON(w, map[string]any{"data": map[string]any{
+			"project": map[string]any{"mergeRequests": map[string]any{"nodes": []any{}}},
+		}})
 	})
 	mux.HandleFunc("GET /api/v4/projects/{id}/repository/archive.tar.gz", func(w http.ResponseWriter, r *http.Request) {
 		s.serveArchive(w, r, isTarget, r.URL.Query().Get("sha"), func(sha string, entries []Entry) ([]byte, error) {
@@ -301,6 +366,29 @@ func (s *Server) handler(isTarget bool) http.Handler {
 			return
 		}
 		writeJSON(w, map[string]any{nameKey: Branch, "commit": map[string]any{"commitId": sha}})
+	})
+	// GetCommits and GetPullRequestQuery send no project either.
+	commits := org + "/_apis/git/repositories/{repo}/commits"
+	mux.HandleFunc("GET "+commits, func(w http.ResponseWriter, r *http.Request) {
+		shas, ok := s.history(r.URL.Query().Get("searchCriteria.itemVersion.version"))
+		if !ok {
+			http.NotFound(w, r)
+			return
+		}
+		value := make([]map[string]any, len(shas))
+		for i, sha := range shas {
+			value[i] = map[string]any{
+				"commitId":  sha,
+				"comment":   "commit " + sha,
+				"committer": map[string]any{"date": commitDate, "email": "committer@example.com"},
+			}
+		}
+		writeJSON(w, map[string]any{"count": len(value), "value": value})
+	})
+	pullRequestQuery := org + "/_apis/git/repositories/{repo}/pullrequestquery"
+	mux.HandleFunc("POST "+pullRequestQuery, func(w http.ResponseWriter, r *http.Request) {
+		// One query, matching no pull request.
+		writeJSON(w, map[string]any{"results": []map[string]any{{}}})
 	})
 	mux.HandleFunc("GET "+repository+"/items", func(w http.ResponseWriter, r *http.Request) {
 		ref := r.URL.Query().Get("versionDescriptor.version")
@@ -395,6 +483,10 @@ var azureLocations = []map[string]any{
 		"{project}/_apis/{area}/repositories/{repositoryId}"),
 	azureLocation("d5b216de-d8d5-4d32-ae76-51df755b16d3", "git", "stats",
 		"{project}/_apis/{area}/repositories/{repositoryId}/stats/branches"),
+	azureLocation("c2570c3b-5b3f-41b8-98bf-5407bfde8d58", "git", "commits",
+		"{project}/_apis/{area}/repositories/{repositoryId}/{resource}/{commitId}"),
+	azureLocation("b3a6eebe-9cf0-49ea-b6cb-1a4c5f5007b0", "git", "pullRequestQuery",
+		"{project}/_apis/{area}/repositories/{repositoryId}/pullrequestquery"),
 }
 
 func azureLocation(id, area, resource, route string) map[string]any {

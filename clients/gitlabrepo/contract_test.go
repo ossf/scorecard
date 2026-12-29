@@ -46,6 +46,7 @@ func TestClientContract(t *testing.T) {
 				t.Fatal(err)
 			}
 			c.tarball.baseURL = srv.URL
+			c.graphql.baseURL = srv.URL
 			return c, repo
 		},
 	})
