@@ -310,7 +310,7 @@ func (client *Client) SearchCommits(request clients.SearchCommitsOptions) ([]cli
 }
 
 func (client *Client) Close() error {
-	return nil
+	return client.tarball.cleanup()
 }
 
 func CreateGitlabClient(ctx context.Context, host string) (clients.RepoClient, error) {

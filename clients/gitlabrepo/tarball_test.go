@@ -18,6 +18,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
@@ -250,5 +251,29 @@ func TestGetLocalPathTarballUnavailable(t *testing.T) {
 	}
 	if localPath != "" {
 		t.Errorf("expected empty path, got %q", localPath)
+	}
+}
+
+func TestCloseRemovesExtractedTarball(t *testing.T) {
+	t.Parallel()
+
+	handler, err := setup("testdata/basic.tar.gz")
+	if err != nil {
+		t.Fatalf("test setup failed: %v", err)
+	}
+	if err := handler.extractTarball(); err != nil {
+		t.Fatalf("extractTarball: %v", err)
+	}
+	localPath, err := handler.getLocalPath()
+	if err != nil {
+		t.Fatalf("getLocalPath: %v", err)
+	}
+
+	client := &Client{tarball: &handler}
+	if err := client.Close(); err != nil {
+		t.Fatalf("Close: %v", err)
+	}
+	if _, err := os.Stat(localPath); !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("local path after Close: Stat error = %v, want not exist", err)
 	}
 }
