@@ -25,7 +25,8 @@ import (
 // GITLAB_AUTH_TOKEN.
 func TestClientContract(t *testing.T) {
 	forgetest.Run(t, forgetest.Harness{
-		Forge: "GitLab",
+		Forge:         "GitLab",
+		LocalSnapshot: true,
 		NewClient: func(t *testing.T, srv *forgetest.Server) (clients.RepoClient, clients.Repo) {
 			t.Helper()
 			// The token is sent only to GL_HOST, and parsing accepts a host
