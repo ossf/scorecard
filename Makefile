@@ -134,11 +134,14 @@ cmd/internal/nuget/nuget_mockclient.go: cmd/internal/nuget/client.go | $(MOCKGEN
 PROBE_DEFINITION_FILES = $(shell find ./probes/ -name "def.yml")
 generate-docs: ## Generates docs
 generate-docs: docs/checks.md docs/checks/internal/checks.yaml docs/checks/internal/*.go docs/checks/internal/generate/*.go \
-		docs/probes.md $(PROBE_DEFINITION_FILES) docs/probes/internal/generate/*.go
+		docs/probes.md $(PROBE_DEFINITION_FILES) docs/probes/internal/generate/*.go \
+		docs/forges.md internal/forge/*.go docs/forges/internal/generate/*.go
 	# Generating the per-type status in checks.yaml
 	go run ./docs/checks/internal/generate/main.go -repos docs/checks/internal/checks.yaml
 	# Generating the per-type status columns of the README check table
 	go run ./docs/checks/internal/generate/main.go -readme README.md
+	# Generating the forge table in forges.md
+	go run ./docs/forges/internal/generate docs/forges.md
 	$(MAKE) validate-docs
 	# Generating checks.md
 	go run ./docs/checks/internal/generate/main.go docs/checks.md
@@ -162,6 +165,8 @@ validate-gemara: | $(CUE)
 validate-docs: docs/checks/internal/generate/main.go
 	# Validating checks.yaml and the README check table
 	go run ./docs/checks/internal/validate/main.go -readme README.md
+	# Validating the forge table in forges.md
+	go run ./docs/forges/internal/generate -check docs/forges.md
 
 setup-probe:
 	go run ./probes/internal/scripts/setup.go $(probeName)

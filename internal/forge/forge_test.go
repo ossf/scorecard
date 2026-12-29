@@ -16,6 +16,7 @@ package forge
 
 import (
 	"errors"
+	"io"
 	"os"
 	"slices"
 	"strings"
@@ -32,18 +33,26 @@ import (
 var errFakeParse = errors.New("fake parse failure")
 
 type fakeForge struct {
-	parseErr error
-	name     string
-	match    Match
-	parsed   int
-	exp      bool
+	parseErr   error
+	name       string
+	match      Match
+	parsed     int
+	exp        bool
+	deprecated bool
 }
 
 func (f *fakeForge) entry() Entry {
+	tier := TierSupported
+	switch {
+	case f.deprecated:
+		tier = TierDeprecated
+	case f.exp:
+		tier = TierExperimental
+	}
 	return Entry{
-		Name:         f.name,
-		Experimental: f.exp,
-		Match:        func(string, string) Match { return f.match },
+		Name:  f.name,
+		Tier:  tier,
+		Match: func(string, string) Match { return f.match },
 		Parse: func(string) (clients.Repo, error) {
 			f.parsed++
 			if f.parseErr != nil {
@@ -67,7 +76,7 @@ func TestResolveMatchedHostParsedByThatForgeOnly(t *testing.T) {
 	t.Parallel()
 	a := &fakeForge{name: "A", match: BuiltIn}
 	b := &fakeForge{name: "B"}
-	if _, err := resolve(entries(a, b), "host/owner/repo", false); err != nil {
+	if _, err := resolve(entries(a, b), "host/owner/repo", false, io.Discard); err != nil {
 		t.Fatalf("resolve() error = %v", err)
 	}
 	if a.parsed != 1 || b.parsed != 0 {
@@ -81,7 +90,7 @@ func TestResolveStrongestMatchWins(t *testing.T) {
 	h := &fakeForge{name: "H", match: Heuristic}
 	b := &fakeForge{name: "B", match: BuiltIn}
 	c := &fakeForge{name: "C", match: Configured}
-	if _, err := resolve(entries(h, b, c), "host/owner/repo", false); err != nil {
+	if _, err := resolve(entries(h, b, c), "host/owner/repo", false, io.Discard); err != nil {
 		t.Fatalf("resolve() error = %v", err)
 	}
 	if c.parsed != 1 || b.parsed != 0 || h.parsed != 0 {
@@ -94,7 +103,7 @@ func TestResolveSameStrengthConflict(t *testing.T) {
 	t.Parallel()
 	a := &fakeForge{name: "A", match: Configured}
 	b := &fakeForge{name: "B", match: Configured}
-	_, err := resolve(entries(a, b), "host/owner/repo", false)
+	_, err := resolve(entries(a, b), "host/owner/repo", false, io.Discard)
 	if !errors.Is(err, errHostConflict) {
 		t.Fatalf("resolve() error = %v, want %v", err, errHostConflict)
 	}
@@ -111,7 +120,7 @@ func TestResolveMatchedParseErrorIsFinal(t *testing.T) {
 	t.Parallel()
 	a := &fakeForge{name: "A", match: BuiltIn, parseErr: errFakeParse}
 	b := &fakeForge{name: "B"}
-	_, err := resolve(entries(a, b), "host/owner/repo", false)
+	_, err := resolve(entries(a, b), "host/owner/repo", false, io.Discard)
 	if !errors.Is(err, errFakeParse) {
 		t.Fatalf("resolve() error = %v, want %v", err, errFakeParse)
 	}
@@ -124,7 +133,7 @@ func TestResolveMatchedParseErrorIsFinal(t *testing.T) {
 func TestResolveExperimentalMatchWithoutVariable(t *testing.T) {
 	t.Parallel()
 	a := &fakeForge{name: "A", match: BuiltIn, exp: true}
-	_, err := resolve(entries(a), "host/owner/repo", false)
+	_, err := resolve(entries(a), "host/owner/repo", false, io.Discard)
 	if !errors.Is(err, errExperimental) || !strings.Contains(err.Error(), experimentalEnv) {
 		t.Fatalf("resolve() error = %v, want experimental error naming %s", err, experimentalEnv)
 	}
@@ -138,7 +147,7 @@ func TestResolveUnmatchedHostFails(t *testing.T) {
 	t.Parallel()
 	a := &fakeForge{name: "A"}
 	b := &fakeForge{name: "B"}
-	_, err := resolve(entries(a, b), "host/owner/repo", false)
+	_, err := resolve(entries(a, b), "host/owner/repo", false, io.Discard)
 	if !errors.Is(err, errNoForge) {
 		t.Fatalf("resolve() error = %v, want %v", err, errNoForge)
 	}
@@ -365,5 +374,164 @@ func TestEntriesRunContractSuite(t *testing.T) {
 	want := slices.Sorted(slices.Values(forgetest.RemoteForges))
 	if !slices.Equal(names, want) {
 		t.Errorf("registry forges %q, forgetest.RemoteForges %q; add a contract suite harness for each forge", names, want)
+	}
+}
+
+func TestResolveTiers(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		forge        *fakeForge
+		wantErr      error
+		name         string
+		wantWarning  string
+		experimental bool
+	}{
+		{name: "supported", forge: &fakeForge{name: "A", match: BuiltIn}},
+		{
+			name:    "experimental without the variable",
+			forge:   &fakeForge{name: "A", match: BuiltIn, exp: true},
+			wantErr: errExperimental,
+		},
+		{
+			name:         "experimental with the variable",
+			forge:        &fakeForge{name: "A", match: BuiltIn, exp: true},
+			experimental: true,
+		},
+		{
+			name:    "deprecated without the variable",
+			forge:   &fakeForge{name: "A", match: BuiltIn, deprecated: true},
+			wantErr: errExperimental,
+		},
+		{
+			name:         "deprecated with the variable",
+			forge:        &fakeForge{name: "A", match: BuiltIn, deprecated: true},
+			experimental: true,
+			wantWarning:  "A support is deprecated and will be removed in a later release",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			var warn strings.Builder
+			_, err := resolve(entries(tt.forge), "host/owner/repo", tt.experimental, &warn)
+			if !errors.Is(err, tt.wantErr) {
+				t.Fatalf("resolve() error = %v, want %v", err, tt.wantErr)
+			}
+			if err != nil && (!strings.Contains(err.Error(), "A support is") ||
+				!strings.Contains(err.Error(), experimentalEnv)) {
+				t.Errorf("resolve() error = %q, want it to name the forge, its tier, and %s", err, experimentalEnv)
+			}
+			if tt.wantWarning == "" && warn.Len() != 0 {
+				t.Errorf("warning = %q, want none", warn.String())
+			}
+			if tt.wantWarning != "" && !strings.Contains(warn.String(), tt.wantWarning) {
+				t.Errorf("warning = %q, want it to contain %q", warn.String(), tt.wantWarning)
+			}
+		})
+	}
+}
+
+func TestRegistryTiers(t *testing.T) {
+	t.Parallel()
+	want := map[clients.RepoType]Tier{
+		clients.RepoTypeGitHub:      TierSupported,
+		clients.RepoTypeGitLab:      TierSupported,
+		clients.RepoTypeAzureDevOps: TierExperimental,
+	}
+	for _, e := range Entries() {
+		if got, ok := want[e.Type]; !ok || e.Tier != got {
+			t.Errorf("%s tier = %s, want %s", e.Name, e.Tier, got)
+		}
+		if len(e.Hosts) == 0 {
+			t.Errorf("%s lists no hosts for docs/forges.md", e.Name)
+		}
+	}
+	if (Entry{}).Tier != TierExperimental {
+		t.Error("an entry that names no tier must be experimental")
+	}
+}
+
+func TestStaleForges(t *testing.T) {
+	t.Parallel()
+	reg := entries(&fakeForge{name: "A"}, &fakeForge{name: "B", exp: true})
+	doc := func(rows ...string) string {
+		return "intro\n\n" + TableBegin + "\n\n" +
+			"| Forge | Tier | Hosts matched without a request |\n| --- | --- | --- |\n" +
+			strings.Join(rows, "\n") + "\n\n" + TableEnd + "\n"
+	}
+	rowA, rowB := row(&reg[0]), row(&reg[1])
+	tests := []struct {
+		wantErr error
+		name    string
+		doc     string
+		want    []string
+	}{
+		{name: "current", doc: doc(rowA, rowB)},
+		{name: "reordered", doc: doc(rowB, rowA)},
+		{name: "tier changed", doc: doc(rowA, "| B | supported |  |"), want: []string{"B"}},
+		{name: "row missing", doc: doc(rowB), want: []string{"A"}},
+		{name: "stale row then current duplicate", doc: doc(rowA, "| B | supported |  |", rowB), want: []string{"B"}},
+		{name: "current row duplicated", doc: doc(rowA, rowB, rowA), want: []string{"A"}},
+		{name: "unknown forge", doc: doc(rowA, rowB, "| C | supported |  |"), want: []string{"C"}},
+		{name: "no markers", doc: "intro\n", wantErr: errTableMarkers},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			got, err := staleForges(tt.doc, reg)
+			if !errors.Is(err, tt.wantErr) {
+				t.Fatalf("staleForges() error = %v, want %v", err, tt.wantErr)
+			}
+			if !slices.Equal(got, tt.want) {
+				t.Errorf("staleForges() = %q, want %q", got, tt.want)
+			}
+		})
+	}
+}
+
+func TestReplaceTable(t *testing.T) {
+	t.Parallel()
+	tbl := table(entries(&fakeForge{name: "A"}))
+	good := "intro\n\n" + TableBegin + "\n\n" + tbl + "\n" + TableEnd + "\n\nrest\n"
+	tests := []struct {
+		wantErr error
+		name    string
+		doc     string
+		want    string
+	}{
+		{name: "current", doc: good, want: good},
+		{
+			name: "stale",
+			doc:  "intro\n\n" + TableBegin + "\n\n| old |\n\n" + TableEnd + "\n\nrest\n",
+			want: good,
+		},
+		{name: "no markers", doc: "intro\n", wantErr: errTableMarkers},
+		{name: "markers reversed", doc: TableEnd + "\n" + TableBegin + "\n", wantErr: errTableMarkers},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			got, err := replaceTable(tt.doc, tbl)
+			if !errors.Is(err, tt.wantErr) {
+				t.Fatalf("replaceTable() error = %v, want %v", err, tt.wantErr)
+			}
+			if got != tt.want {
+				t.Errorf("replaceTable() = %q, want %q", got, tt.want)
+			}
+		})
+	}
+}
+
+func TestTableLists(t *testing.T) {
+	t.Parallel()
+	got := Table()
+	for _, want := range []string{
+		"| GitHub | supported | `github.com`, `GH_HOST` |",
+		"| Azure DevOps | experimental | `dev.azure.com`, `*.visualstudio.com` |",
+		"| GitLab | supported | `gitlab.com`, `GL_HOST`, hosts containing `gitlab.` |",
+	} {
+		if !strings.Contains(got, want) {
+			t.Errorf("Table() = %q, want a row %q", got, want)
+		}
 	}
 }

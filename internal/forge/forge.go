@@ -20,6 +20,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"net/url"
 	"os"
 	"strings"
@@ -49,8 +50,35 @@ const (
 
 const experimentalEnv = "SCORECARD_EXPERIMENTAL"
 
+// Tier is a forge's support tier, as defined in docs/forges.md.
+type Tier int
+
+const (
+	// TierExperimental forges resolve only when SCORECARD_EXPERIMENTAL is
+	// set. It is the zero value, so an entry that names no tier is gated.
+	TierExperimental Tier = iota
+	// TierSupported forges resolve by default.
+	TierSupported
+	// TierDeprecated forges resolve only when SCORECARD_EXPERIMENTAL is set,
+	// and every scan prints a warning.
+	TierDeprecated
+)
+
+// String returns the tier's name as docs/forges.md writes it.
+func (t Tier) String() string {
+	switch t {
+	case TierExperimental:
+		return "experimental"
+	case TierSupported:
+		return "supported"
+	case TierDeprecated:
+		return "deprecated"
+	}
+	return fmt.Sprintf("Tier(%d)", int(t))
+}
+
 var (
-	errExperimental = errors.New("forge support is experimental")
+	errExperimental = errors.New("forge support is not enabled by default")
 	errHostConflict = errors.New("host is claimed by more than one forge")
 	errNoForge      = errors.New("no forge matches the repository host")
 	errUnknownType  = errors.New("no forge is registered for repository type")
@@ -93,10 +121,13 @@ type Entry struct {
 	Name string
 	// Type is the repository type its repositories report.
 	Type clients.RepoType
+	// Hosts describes, for docs/forges.md, the hosts the forge matches
+	// without a request.
+	Hosts []string
 	// Packaging is the Packaging collector for the forge's default client.
 	Packaging Packaging
-	// Experimental forges resolve only when SCORECARD_EXPERIMENTAL is set.
-	Experimental bool
+	// Tier is the forge's support tier.
+	Tier Tier
 }
 
 // registry lists the forges in resolution order.
@@ -104,6 +135,8 @@ var registry = []Entry{
 	{
 		Name:  "GitHub",
 		Type:  clients.RepoTypeGitHub,
+		Tier:  TierSupported,
+		Hosts: []string{"`github.com`", "`GH_HOST`"},
 		Match: matchGitHub,
 		Parse: githubrepo.MakeGithubRepo,
 		NewClient: func(ctx context.Context, _ clients.Repo, opts ClientOptions) (clients.RepoClient, error) {
@@ -122,9 +155,10 @@ var registry = []Entry{
 		Packaging: GitHubPackaging,
 	},
 	{
-		Name:         "Azure DevOps",
-		Type:         clients.RepoTypeAzureDevOps,
-		Experimental: true,
+		Name:  "Azure DevOps",
+		Type:  clients.RepoTypeAzureDevOps,
+		Tier:  TierExperimental,
+		Hosts: []string{"`dev.azure.com`", "`*.visualstudio.com`"},
 		Match: func(_, host string) Match {
 			if host != "" && azuredevopsrepo.HasAzureDevOpsHost(host) {
 				return BuiltIn
@@ -143,6 +177,8 @@ var registry = []Entry{
 	{
 		Name:  "GitLab",
 		Type:  clients.RepoTypeGitLab,
+		Tier:  TierSupported,
+		Hosts: []string{"`gitlab.com`", "`GL_HOST`", "hosts containing `gitlab.`"},
 		Match: matchGitLab,
 		Parse: gitlabrepo.MakeGitlabRepo,
 		NewClient: func(ctx context.Context, repo clients.Repo, _ ClientOptions) (clients.RepoClient, error) {
@@ -191,10 +227,11 @@ func ForClient(c clients.RepoClient) (Entry, bool) {
 // naming GH_HOST and GL_HOST; no forge is asked to identify it.
 func Resolve(uri string) (clients.Repo, error) {
 	_, experimental := os.LookupEnv(experimentalEnv)
-	return resolve(registry, uri, experimental)
+	return resolve(registry, uri, experimental, os.Stderr)
 }
 
-func resolve(entries []Entry, uri string, experimental bool) (clients.Repo, error) {
+// resolve writes the deprecated-forge warning to warn.
+func resolve(entries []Entry, uri string, experimental bool, warn io.Writer) (clients.Repo, error) {
 	host := hostOf(entries, uri)
 
 	best := NoMatch
@@ -217,8 +254,14 @@ func resolve(entries []Entry, uri string, experimental bool) (clients.Repo, erro
 			errNoForge, uri)
 	case 1:
 		e := matched[0]
-		if e.Experimental && !experimental {
-			return nil, fmt.Errorf("%w: %s; set %s to use it", errExperimental, e.Name, experimentalEnv)
+		if e.Tier != TierSupported && !experimental {
+			return nil, fmt.Errorf("%w: %s support is %s; set %s to use it",
+				errExperimental, e.Name, e.Tier, experimentalEnv)
+		}
+		if e.Tier == TierDeprecated {
+			fmt.Fprintf(warn,
+				"warning: %s support is deprecated and will be removed in a later release; see docs/forges.md\n",
+				e.Name)
 		}
 		repo, err := e.Parse(uri)
 		if err != nil {
