@@ -199,7 +199,7 @@ func (client *Client) URI() string {
 }
 
 func (client *Client) LocalPath() (string, error) {
-	return "", nil
+	return client.tarball.getLocalPath()
 }
 
 func (client *Client) ListFiles(predicate func(string) (bool, error)) ([]string, error) {
@@ -310,7 +310,7 @@ func (client *Client) SearchCommits(request clients.SearchCommitsOptions) ([]cli
 }
 
 func (client *Client) Close() error {
-	return nil
+	return client.tarball.cleanup()
 }
 
 func CreateGitlabClient(ctx context.Context, host string) (clients.RepoClient, error) {

@@ -28,8 +28,6 @@ func TestClientContract(t *testing.T) {
 	forgetest.Run(t, forgetest.Harness{
 		Forge: "GitLab",
 		OptOuts: map[forgetest.Gap]string{
-			// LocalPath returns "" today; #5489 fixes it.
-			forgetest.GapLocalSnapshot:    "#5056, fixed by #5489",
 			forgetest.GapDownloadFailures: "#5574",
 		},
 		NewClient: func(t *testing.T, srv *forgetest.Server) (clients.RepoClient, clients.Repo) {
