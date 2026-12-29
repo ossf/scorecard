@@ -22,12 +22,14 @@ import (
 	"github.com/ossf/scorecard/v5/internal/forgetest"
 )
 
+//nolint:paralleltest // the suite captures log output in one case
 func TestClientContract(t *testing.T) {
-	t.Parallel()
 	forgetest.Run(t, forgetest.Harness{
-		Forge:         "GitHub",
-		LocalSnapshot: true,
-		Parallel:      true,
+		Forge: "GitHub",
+		OptOuts: map[forgetest.Gap]string{
+			forgetest.GapDownloadFailures: "#5558",
+		},
+		Parallel: true,
 		NewClient: func(t *testing.T, srv *forgetest.Server) (clients.RepoClient, clients.Repo) {
 			t.Helper()
 			// The token transport stands in for the default round tripper,

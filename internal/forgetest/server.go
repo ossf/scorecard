@@ -22,6 +22,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -51,24 +52,54 @@ const nameKey = "name"
 // credentialHeaders are the request headers the clients send credentials in.
 var credentialHeaders = []string{"Authorization", "Private-Token", "Job-Token"}
 
+// Fault is a way an archive download breaks after a 200 response.
+type Fault int
+
+const (
+	// NoFault serves the whole archive.
+	NoFault Fault = iota
+	// NotAnArchive serves a body that is not an archive, as a proxy's
+	// error page would be.
+	NotAnArchive
+	// Truncated serves the first half of the archive as a complete
+	// response.
+	Truncated
+	// Dropped declares the whole archive's length, sends its first half,
+	// and closes the connection.
+	Dropped
+)
+
 // Server is a fake forge. It answers the requests the GitHub, GitLab, and
 // Azure DevOps clients send to initialize a repository and download its
 // archive, for one repository whose default branch can move.
 type Server struct {
 	*httptest.Server
 	// target serves redirected archive requests from another origin.
-	target   *httptest.Server
-	commits  map[string][]Entry
-	head     string
-	atOrigin []string
-	atTarget []string
-	mu       sync.Mutex
-	redirect bool
+	target        *httptest.Server
+	commits       map[string][]Entry
+	head          string
+	atOrigin      []string
+	atTarget      []string
+	archiveStatus int
+	archiveFault  Fault
+	mu            sync.Mutex
+	redirect      bool
 }
 
 // NewServer starts a fake forge whose default branch points to a commit
 // holding entries. It is closed when the test ends.
 func NewServer(tb testing.TB, entries []Entry) *Server {
+	tb.Helper()
+	s := NewEmptyServer(tb)
+	s.Push(entries)
+	return s
+}
+
+// NewEmptyServer starts a fake forge whose repository has no commits, as
+// each forge reports one: GitHub names a default branch but answers commit
+// lookups with 409, GitLab and Azure DevOps name no default branch, and
+// every archive request gets 404. It is closed when the test ends.
+func NewEmptyServer(tb testing.TB) *Server {
 	tb.Helper()
 	s := &Server{commits: map[string][]Entry{}}
 	s.Server = httptest.NewServer(s.handler(false))
@@ -76,7 +107,6 @@ func NewServer(tb testing.TB, entries []Entry) *Server {
 	// httptest servers differ by port, so the target is another origin.
 	s.target = httptest.NewServer(s.handler(true))
 	tb.Cleanup(s.target.Close)
-	s.Push(entries)
 	return s
 }
 
@@ -109,6 +139,37 @@ func (s *Server) RedirectArchives() {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.redirect = true
+}
+
+// FailArchives makes archive requests return status instead of the
+// archive.
+func (s *Server) FailArchives(status int) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.archiveStatus = status
+}
+
+// BreakArchives makes archive downloads break with f after a 200 response.
+func (s *Server) BreakArchives(f Fault) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.archiveFault = f
+}
+
+// empty reports whether the repository has no commits.
+func (s *Server) empty() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.head == ""
+}
+
+// defaultBranch returns the default branch's name, or "" when the
+// repository has no commits.
+func (s *Server) defaultBranch() string {
+	if s.empty() {
+		return ""
+	}
+	return Branch
 }
 
 // ArchiveCredentials returns, for each archive request the server and the
@@ -147,6 +208,10 @@ func (s *Server) handler(isTarget bool) http.Handler {
 		})
 	})
 	mux.HandleFunc("GET /repos/{owner}/{repo}/commits/{ref}", func(w http.ResponseWriter, r *http.Request) {
+		if s.empty() {
+			http.Error(w, `{"message": "Git Repository is empty."}`, http.StatusConflict)
+			return
+		}
 		_, sha, ok := s.snapshot(r.PathValue("ref"))
 		if !ok {
 			http.NotFound(w, r)
@@ -162,13 +227,16 @@ func (s *Server) handler(isTarget bool) http.Handler {
 
 	// GitLab REST API, with client-go's base URL set to the server.
 	mux.HandleFunc("GET /api/v4/projects/{id}", func(w http.ResponseWriter, r *http.Request) {
-		writeJSON(w, map[string]any{
+		project := map[string]any{
 			"id":                      gitLabProjectID,
 			"path_with_namespace":     Owner + "/" + Repo,
-			"default_branch":          Branch,
 			"repository_access_level": "enabled",
 			"owner":                   map[string]any{"username": Owner},
-		})
+		}
+		if b := s.defaultBranch(); b != "" {
+			project["default_branch"] = b
+		}
+		writeJSON(w, project)
 	})
 	mux.HandleFunc("GET /api/v4/projects/{id}/repository/branches/{branch}", func(w http.ResponseWriter, r *http.Request) {
 		_, sha, ok := s.snapshot(r.PathValue("branch"))
@@ -213,13 +281,16 @@ func (s *Server) handler(isTarget bool) http.Handler {
 	})
 	repository := org + "/{project}/_apis/git/repositories/{repo}"
 	mux.HandleFunc("GET "+repository, func(w http.ResponseWriter, r *http.Request) {
-		writeJSON(w, map[string]any{
-			"id":            azureRepoID,
-			nameKey:         Repo,
-			"defaultBranch": "refs/heads/" + Branch,
-			"isDisabled":    false,
-			"project":       map[string]any{"id": azureProjectID, nameKey: Project},
-		})
+		repo := map[string]any{
+			"id":         azureRepoID,
+			nameKey:      Repo,
+			"isDisabled": false,
+			"project":    map[string]any{"id": azureProjectID, nameKey: Project},
+		}
+		if b := s.defaultBranch(); b != "" {
+			repo["defaultBranch"] = "refs/heads/" + b
+		}
+		writeJSON(w, repo)
 	})
 	// GetBranch sends no project, so its route has none.
 	branchStats := org + "/_apis/git/repositories/{repo}/stats/branches"
@@ -255,6 +326,7 @@ func (s *Server) serveArchive(w http.ResponseWriter, r *http.Request, isTarget b
 	}
 	s.mu.Lock()
 	redirect := s.redirect && !isTarget
+	status, fault := s.archiveStatus, s.archiveFault
 	if isTarget {
 		s.atTarget = append(s.atTarget, strings.Join(creds, ", "))
 	} else {
@@ -267,6 +339,10 @@ func (s *Server) serveArchive(w http.ResponseWriter, r *http.Request, isTarget b
 		http.Redirect(w, r, s.target.URL+u.String(), http.StatusFound)
 		return
 	}
+	if status != 0 {
+		http.Error(w, http.StatusText(status), status)
+		return
+	}
 	entries, sha, ok := s.snapshot(ref)
 	if !ok {
 		http.NotFound(w, r)
@@ -276,6 +352,28 @@ func (s *Server) serveArchive(w http.ResponseWriter, r *http.Request, isTarget b
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
+	}
+	writeArchive(w, body, fault)
+}
+
+// writeArchive writes body, broken as f says.
+func writeArchive(w http.ResponseWriter, body []byte, f Fault) {
+	switch f {
+	case NotAnArchive:
+		body = []byte("<html><body>Service temporarily unavailable</body></html>")
+	case Truncated:
+		body = body[:len(body)/2]
+	case Dropped:
+		w.Header().Set("Content-Length", strconv.Itoa(len(body)))
+		if _, err := w.Write(body[:len(body)/2]); err != nil {
+			return
+		}
+		if fl, ok := w.(http.Flusher); ok {
+			fl.Flush()
+		}
+		// The server closes the connection without logging.
+		panic(http.ErrAbortHandler)
+	case NoFault:
 	}
 	if _, err := w.Write(body); err != nil {
 		return

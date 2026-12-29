@@ -15,15 +15,21 @@
 package forgetest
 
 import (
+	"bytes"
 	"crypto/rand"
 	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
 	"io/fs"
+	"log"
+	"net/http"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
+	"strconv"
+	"strings"
 	"testing"
 
 	"github.com/ossf/scorecard/v5/clients"
@@ -45,37 +51,75 @@ const (
 // registry and this list differ.
 var RemoteForges = []string{"GitHub", "Azure DevOps", "GitLab"}
 
+// Gap names a group of contract cases a client may opt out of while the
+// fix for them is in flight elsewhere.
+type Gap string
+
+const (
+	// GapLocalSnapshot is the cases that read the client's LocalPath.
+	GapLocalSnapshot Gap = "local snapshot"
+	// GapDownloadFailures is the cases where the archive download fails.
+	GapDownloadFailures Gap = "download failure"
+)
+
 // Harness adapts one forge's client to the contract suite.
+//
+// Run's caller must not call t.Parallel: one case captures the standard
+// logger, so no other test may run while it does.
 type Harness struct {
 	// NewClient returns a client built as the forge's registry entry builds
 	// it, with its base URLs pointed at srv and a credential configured,
 	// and the repository srv hosts. It may call t.Setenv when Parallel is
 	// false.
 	NewClient func(t *testing.T, srv *Server) (clients.RepoClient, clients.Repo)
+	// OptOuts lists the gaps the client fails today, each with the issue
+	// tracking its fix, such as "#5558". Run skips their cases, naming the
+	// issue; the PR that fixes a gap removes its entry.
+	OptOuts map[Gap]string
 	// Forge is the forge's registry name.
 	Forge string
-	// LocalSnapshot runs the local path cases, for a client whose LocalPath
-	// returns its extraction directory. GitLab's does not yet.
-	LocalSnapshot bool
-	// Parallel runs the cases in parallel.
+	// Parallel runs the cases in parallel, except one that captures the
+	// standard logger.
 	Parallel bool
 }
 
-var errNotRegular = errors.New("not a regular file")
+// runs reports whether h runs the cases of gap g.
+func (h Harness) runs(g Gap) bool {
+	_, ok := h.OptOuts[g]
+	return !ok
+}
+
+var (
+	errNotRegular = errors.New("not a regular file")
+	issueRef      = regexp.MustCompile(`#[0-9]+`)
+)
 
 type contractCase struct {
-	run           func(t *testing.T, h Harness)
-	name          string
-	localSnapshot bool
+	run  func(t *testing.T, h Harness)
+	name string
+	gap  Gap
+	// capturesLog marks a case that swaps the standard logger's output,
+	// so it never runs in parallel.
+	capturesLog bool
 }
 
 var contractCases = []contractCase{
-	{name: "local path holds the listed files and Close removes it", run: testLocalSnapshot, localSnapshot: true},
+	{name: "local path holds the listed files and Close removes it", run: testLocalSnapshot, gap: GapLocalSnapshot},
 	{name: "files come from the commit resolved at InitRepo", run: testPinnedCommit},
 	{name: "path traversal entry aborts extraction", run: testPathTraversal},
 	{name: "link entries are not written as links", run: testLinkEntries},
 	{name: "nothing is written through a symlinked directory", run: testWriteThroughSymlink},
 	{name: "credential is dropped on a cross-origin archive redirect", run: testCrossOriginRedirect},
+	{
+		name: "archive not found on a repository with commits is an error", run: testArchiveNotFound,
+		gap: GapDownloadFailures,
+	},
+	{
+		name: "repository with no commits lists no files, quietly", run: testNoCommits,
+		gap: GapDownloadFailures, capturesLog: true,
+	},
+	{name: "other archive status is an error", run: testArchiveStatus, gap: GapDownloadFailures},
+	{name: "corrupted or truncated archive is an error", run: testBrokenArchive, gap: GapDownloadFailures},
 }
 
 // Run runs the client contract suite against h's client.
@@ -84,12 +128,20 @@ func Run(t *testing.T, h Harness) {
 	if !slices.Contains(RemoteForges, h.Forge) {
 		t.Fatalf("forge %q is not in RemoteForges", h.Forge)
 	}
-	for _, c := range contractCases {
-		if c.localSnapshot && !h.LocalSnapshot {
-			continue
+	for g, issue := range h.OptOuts {
+		if g != GapLocalSnapshot && g != GapDownloadFailures {
+			t.Fatalf("opt-out of unknown gap %q", g)
 		}
+		if !issueRef.MatchString(issue) {
+			t.Fatalf("opt-out of %s names %q, want the issue tracking its fix, such as #5558", g, issue)
+		}
+	}
+	for _, c := range contractCases {
 		t.Run(c.name, func(t *testing.T) {
-			if h.Parallel {
+			if c.gap != "" && !h.runs(c.gap) {
+				t.Skipf("%s opts out of the %s cases, tracked in %s", h.Forge, c.gap, h.OptOuts[c.gap])
+			}
+			if h.Parallel && !c.capturesLog {
 				t.Parallel()
 			}
 			c.run(t, h)
@@ -291,7 +343,7 @@ func testLinkEntries(t *testing.T, h Harness) {
 	for _, name := range []string{"symlink", "hardlink-outside", "hardlink-inside"} {
 		checkNotLinkTo(t, c, name, secret)
 	}
-	if h.LocalSnapshot {
+	if h.runs(GapLocalSnapshot) {
 		checkNoLinksInLocalPath(t, c)
 	}
 }
@@ -385,5 +437,100 @@ func testCrossOriginRedirect(t *testing.T, h Harness) {
 	}
 	if len(target) != 1 || target[0] != "" {
 		t.Errorf("archive requests at the redirect target carried %q, want one request without a credential", target)
+	}
+}
+
+// checkSetupFails fails unless every file and local path accessor of c
+// returns the download failure. A file reader that fails only because the
+// file is missing has not reported it.
+func checkSetupFails(t *testing.T, h Harness, c clients.RepoClient) {
+	t.Helper()
+	if files, err := listAll(c); err == nil {
+		t.Errorf("ListFiles() = %q, nil error; want the download failure", files)
+	}
+	r, err := c.GetFileReader(readme)
+	switch {
+	case err == nil:
+		r.Close()
+		t.Errorf("GetFileReader(%s): nil error, want the download failure", readme)
+	case errors.Is(err, fs.ErrNotExist):
+		t.Errorf("GetFileReader(%s): %v; want the download failure, not a missing file", readme, err)
+	}
+	if h.runs(GapLocalSnapshot) {
+		if path, err := c.LocalPath(); err == nil {
+			t.Errorf("LocalPath() = %q, nil error; want the download failure", path)
+		}
+	}
+}
+
+func testArchiveNotFound(t *testing.T, h Harness) {
+	t.Helper()
+	for _, status := range []int{http.StatusNotFound, http.StatusBadRequest} {
+		t.Run(strconv.Itoa(status), func(t *testing.T) {
+			srv := NewServer(t, []Entry{{Name: readme, Body: readmeBody}})
+			c := initClient(t, h, srv)
+			srv.FailArchives(status)
+			checkSetupFails(t, h, c)
+		})
+	}
+}
+
+func testNoCommits(t *testing.T, h Harness) {
+	t.Helper()
+	var logged bytes.Buffer
+	out, flags, prefix := log.Writer(), log.Flags(), log.Prefix()
+	log.SetOutput(&logged)
+	log.SetFlags(0)
+	log.SetPrefix("")
+	t.Cleanup(func() {
+		log.SetOutput(out)
+		log.SetFlags(flags)
+		log.SetPrefix(prefix)
+	})
+
+	c := initClient(t, h, NewEmptyServer(t))
+	files, err := listAll(c)
+	if err != nil {
+		t.Errorf("ListFiles: %v, want no error for a repository with no commits", err)
+	}
+	if len(files) != 0 {
+		t.Errorf("ListFiles() = %q, want no files", files)
+	}
+	if logged.Len() != 0 {
+		t.Errorf("logged %q, want nothing for a repository with no commits", logged.String())
+	}
+}
+
+func testArchiveStatus(t *testing.T, h Harness) {
+	t.Helper()
+	for _, status := range []int{
+		http.StatusForbidden, http.StatusTooManyRequests,
+		http.StatusInternalServerError, http.StatusServiceUnavailable,
+	} {
+		t.Run(strconv.Itoa(status), func(t *testing.T) {
+			srv := NewServer(t, []Entry{{Name: readme, Body: readmeBody}})
+			c := initClient(t, h, srv)
+			srv.FailArchives(status)
+			checkSetupFails(t, h, c)
+		})
+	}
+}
+
+func testBrokenArchive(t *testing.T, h Harness) {
+	t.Helper()
+	for name, f := range map[string]Fault{
+		"not an archive": NotAnArchive,
+		"truncated":      Truncated,
+		"dropped":        Dropped,
+	} {
+		t.Run(name, func(t *testing.T) {
+			srv := NewServer(t, []Entry{
+				{Name: readme, Body: strings.Repeat(readmeBody, 512)},
+				{Name: "dir/file.txt", Body: strings.Repeat("file", 512)},
+			})
+			c := initClient(t, h, srv)
+			srv.BreakArchives(f)
+			checkSetupFails(t, h, c)
+		})
 	}
 }
