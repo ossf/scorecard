@@ -52,6 +52,12 @@ func (r *Repo) fileRef() string {
 	return r.commitSHA
 }
 
+// noCommits reports whether HEAD resolved to no commit when the client was
+// initialized for HEAD, as it does in a project with no commits.
+func (r *Repo) noCommits() bool {
+	return strings.EqualFold(r.commitSHA, clients.HeadSHA) && r.pinnedSHA == ""
+}
+
 var errInvalidGitlabRepoURL = errors.New("repo is not a gitlab repo")
 
 // Parses input string into repoURL struct

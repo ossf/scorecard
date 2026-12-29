@@ -12,7 +12,7 @@
 
 ## 2. Documentation
 
-- [ ] 2.1 Write `docs/forges.md`: tiers, proposal, entry, graduation,
+- [x] 2.1 Write `docs/forges.md`: tiers, proposal, entry, graduation,
   and deprecation criteria, grandfathering, per-check statuses.
 - [x] 2.2 Generate the forge table in `docs/forges.md` from the
   registry.
