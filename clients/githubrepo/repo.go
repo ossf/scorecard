@@ -132,6 +132,12 @@ func (r *Repo) commitExpression() string {
 	return r.commitSHA
 }
 
+// noCommits reports whether HEAD resolved to no commit when the client was
+// initialized for HEAD, as it does in a repository with no commits.
+func (r *Repo) noCommits() bool {
+	return strings.EqualFold(r.commitSHA, clients.HeadSHA) && r.pinnedSHA == ""
+}
+
 // fileRef is the commit files are read at: the pinned commit when the
 // client was initialized for HEAD and HEAD resolved, otherwise commitSHA.
 func (r *Repo) fileRef() string {

@@ -144,7 +144,7 @@ func (client *Client) InitRepo(inputRepo clients.Repo, commitSHA string, commitD
 		client.git.Init(client.ctx, client.repo.GetCloneURL(), client.repourl.fileRef())
 	} else {
 		// Init tarballHandler.
-		client.tarball.init(client.ctx, client.repo, client.repourl.fileRef())
+		client.tarball.init(client.ctx, client.repo, client.repourl.fileRef(), client.repourl.noCommits())
 	}
 
 	// Setup GraphQL.

@@ -35,15 +35,16 @@ import (
 )
 
 const (
-	repoDir       = "repo*"
-	repoFilename  = "githubrepo*.tar.gz"
-	orgGithubRepo = ".github"
+	repoDir      = "repo*"
+	repoFilename = "githubrepo*.tar.gz"
 )
 
 var (
-	errTarballNotFound  = errors.New("tarball not found")
-	errTarballCorrupted = errors.New("corrupted tarball")
-	errZipSlip          = errors.New("ZipSlip path detected")
+	errTarballNotFound   = errors.New("tarball not found")
+	errTarballCorrupted  = errors.New("corrupted tarball")
+	errTarballHTTPStatus = errors.New("unexpected tarball HTTP status")
+	errNoCommits         = errors.New("repository has no commits")
+	errZipSlip           = errors.New("ZipSlip path detected")
 )
 
 func extractAndValidateArchivePath(path, dest string) (string, error) {
@@ -73,16 +74,23 @@ type tarballHandler struct {
 	httpClient  *http.Client
 	commitSHA   string
 	tempDir     string
+	noCommits   bool
 	tempTarFile string
 	files       []string
 }
 
-func (handler *tarballHandler) init(ctx context.Context, repo *github.Repository, commitSHA string) {
+// init prepares the handler to download repo's archive at commitSHA.
+// noCommits reports that the repository had no commits when the client
+// was initialized, so a missing archive means an empty repository.
+func (handler *tarballHandler) init(ctx context.Context, repo *github.Repository, commitSHA string,
+	noCommits bool,
+) {
 	handler.errSetup = nil
 	handler.once = new(sync.Once)
 	handler.ctx = ctx
 	handler.repo = repo
 	handler.commitSHA = commitSHA
+	handler.noCommits = noCommits
 }
 
 func (handler *tarballHandler) setup() error {
@@ -99,13 +107,16 @@ func (handler *tarballHandler) setup() error {
 		}()
 
 		// Setup temp dir/files and download repo tarball.
-		if err := handler.getTarball(); errors.Is(err, errTarballNotFound) {
-			// don't warn for "someorg/.github" repos
+		if err := handler.getTarball(); errors.Is(err, errNoCommits) {
+			// A repository with no commits, such as an empty "someorg/.github"
+			// repository, has no files to list.
 			// https://github.com/ossf/scorecard/issues/3076
-			if handler.repo.GetName() == orgGithubRepo {
+			tempDir, err := os.MkdirTemp("", repoDir)
+			if err != nil {
+				handler.errSetup = sce.WithMessage(sce.ErrScorecardInternal, err.Error())
 				return
 			}
-			log.Printf("unable to get tarball %v. Skipping...", err)
+			handler.tempDir = tempDir
 			return
 		} else if err != nil {
 			handler.errSetup = sce.WithMessage(sce.ErrScorecardInternal, err.Error())
@@ -113,9 +124,7 @@ func (handler *tarballHandler) setup() error {
 		}
 
 		// Extract file names and content from tarball.
-		if err := handler.extractTarball(); errors.Is(err, errTarballCorrupted) {
-			log.Printf("unable to extract tarball %v. Skipping...", err)
-		} else if err != nil {
+		if err := handler.extractTarball(); err != nil {
 			handler.errSetup = sce.WithMessage(sce.ErrScorecardInternal, err.Error())
 		}
 	})
@@ -140,10 +149,16 @@ func (handler *tarballHandler) getTarball() error {
 	}
 	defer resp.Body.Close()
 
-	// Handle 400/404 errors
-	switch resp.StatusCode {
-	case http.StatusNotFound, http.StatusBadRequest:
+	// A failed HTTP response is not a repository archive. A 400 or 404 is
+	// expected only for a repository with no commits.
+	if resp.StatusCode == http.StatusNotFound || resp.StatusCode == http.StatusBadRequest {
+		if handler.noCommits {
+			return errNoCommits
+		}
 		return fmt.Errorf("%w: %s", errTarballNotFound, url)
+	}
+	if resp.StatusCode != http.StatusOK {
+		return fmt.Errorf("%w %d: %s", errTarballHTTPStatus, resp.StatusCode, url)
 	}
 
 	// Create a temp file. This automatically appends a random number to the name.
@@ -151,6 +166,9 @@ func (handler *tarballHandler) getTarball() error {
 	if err != nil {
 		return fmt.Errorf("os.MkdirTemp: %w", err)
 	}
+	// Set before the download, so cleanup removes the directory whether
+	// or not the download succeeds.
+	handler.tempDir = tempDir
 	// The archive goes next to the extraction directory, not into it, so
 	// the local path holds only the repository's files.
 	repoFile, err := os.CreateTemp("", repoFilename)
@@ -160,11 +178,10 @@ func (handler *tarballHandler) getTarball() error {
 	defer repoFile.Close()
 	handler.tempTarFile = repoFile.Name()
 	if _, err := io.Copy(repoFile, resp.Body); err != nil {
-		// This can happen if the incoming tarball is corrupted/server gateway times out.
-		return fmt.Errorf("%w io.Copy: %w", errTarballNotFound, err)
+		// This can happen if the connection drops or the server gateway times out.
+		return fmt.Errorf("%w io.Copy: %w", errTarballCorrupted, err)
 	}
 
-	handler.tempDir = tempDir
 	return nil
 }
 
@@ -272,6 +289,10 @@ func (handler *tarballHandler) listFiles(predicate func(string) (bool, error)) (
 func (handler *tarballHandler) getLocalPath() (string, error) {
 	if err := handler.setup(); err != nil {
 		return "", fmt.Errorf("error during tarballHandler.setup: %w", err)
+	}
+	// filepath.Abs would turn an unset directory into the working directory.
+	if handler.tempDir == "" {
+		return "", fmt.Errorf("%w: repository contents unavailable", errTarballNotFound)
 	}
 	absTempDir, err := filepath.Abs(handler.tempDir)
 	if err != nil {
