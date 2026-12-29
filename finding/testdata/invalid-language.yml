@@ -18,7 +18,3 @@ remediation:
 ecosystem:
   languages:
     - fortran
-  clients:
-    - github
-    - gitlab
-    - localdir
