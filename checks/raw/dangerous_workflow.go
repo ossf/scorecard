@@ -57,7 +57,9 @@ func containsUntrustedContextPattern(variable string) bool {
 	// Check for toJSON() serializing github context or event objects.
 	// These contain untrusted data and are dangerous in shell contexts.
 	// See https://github.com/ossf/scorecard/issues/3554
-	dangerousToJSONPattern := regexp.MustCompile(`(?i)tojson\s*\(\s*github(\.event)?\s*\)`)
+	dangerousToJSONPattern := regexp.MustCompile(
+		`(?i)tojson\s*\(\s*github(\.event(\.(issue|pull_request(\.head(\.repo)?)?|discussion|comment|review|review_comment|(pages|commits)(\[\d+\])?|head_commit|blocked_user))?)?\s*\)`,
+	)
 	if dangerousToJSONPattern.MatchString(variable) {
 		return true
 	}
