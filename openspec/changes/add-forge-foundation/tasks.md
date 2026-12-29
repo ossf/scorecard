@@ -38,16 +38,16 @@
 
 ## 3. Download failures
 
-GitHub is done in [#5559](https://github.com/ossf/scorecard/pull/5559)
-(#5558); GitLab remains
-([#5574](https://github.com/ossf/scorecard/issues/5574)).
+Done for GitHub in [#5559](https://github.com/ossf/scorecard/pull/5559)
+(#5558) and for GitLab in the fix for
+[#5574](https://github.com/ossf/scorecard/issues/5574).
 
-- [ ] 3.1 GitHub and GitLab return setup errors for non-200 status,
+- [x] 3.1 GitHub and GitLab return setup errors for non-200 status,
   transport and copy errors, and corrupted archives.
-- [ ] 3.2 On HTTP 400 or 404, return an empty file set only when the
+- [x] 3.2 On HTTP 400 or 404, return an empty file set only when the
   repository has no commits. A body copy that fails mid-download is an
   error.
-- [ ] 3.3 Tests for each failure case and for an empty `.github`
+- [x] 3.3 Tests for each failure case and for an empty `.github`
   repository.
 
 ## 4. Commit pinning
@@ -61,7 +61,7 @@ GitHub is done in [#5559](https://github.com/ossf/scorecard/pull/5559)
 
 - [x] 5.1 Add a fake forge server and one table-driven suite over every
   registered remote client.
-- [ ] 5.2 Cover local path, cleanup, failure cases, pinning (including
+- [x] 5.2 Cover local path, cleanup, failure cases, pinning (including
   that the first listed commit is the pinned one), path traversal, and
   symlink and hard-link archive entries. Also cover
   rejecting Azure DevOps URLs with userinfo, and dropping credentials
@@ -92,7 +92,7 @@ GitHub is done in [#5559](https://github.com/ossf/scorecard/pull/5559)
 
 ## 7. Close out
 
-- [ ] 7.1 Release notes: `checker.GetClients` order, host-match errors,
+- [x] 7.1 Release notes: `checker.GetClients` order, host-match errors,
   download failures, GitLab Vulnerabilities.
 - [ ] 7.2 `make all`; `openspec validate --strict` on this change.
 - [ ] 7.3 Archive this change in the last PR of the series.

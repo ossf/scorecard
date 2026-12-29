@@ -27,9 +27,6 @@ import (
 func TestClientContract(t *testing.T) {
 	forgetest.Run(t, forgetest.Harness{
 		Forge: "GitLab",
-		OptOuts: map[forgetest.Gap]string{
-			forgetest.GapDownloadFailures: "#5574",
-		},
 		NewClient: func(t *testing.T, srv *forgetest.Server) (clients.RepoClient, clients.Repo) {
 			t.Helper()
 			// The token is sent only to GL_HOST, and parsing accepts a host
