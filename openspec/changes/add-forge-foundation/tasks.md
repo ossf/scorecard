@@ -2,7 +2,7 @@
 
 ## 0. Before code
 
-- [ ] 0.1 Land [#5489](https://github.com/ossf/scorecard/pull/5489)
+- [x] 0.1 Land [#5489](https://github.com/ossf/scorecard/pull/5489)
   (GitLab local path, fixes #5056), with a release note for the GitLab
   Vulnerabilities score change. #5056 is the score-change discussion.
 - [ ] 0.2 Validate this change with `openspec validate
@@ -29,24 +29,24 @@
 
 ## 2. GitLab snapshot
 
-- [ ] 2.1 `LocalPath` returns the extraction directory after first
+- [x] 2.1 `LocalPath` returns the extraction directory after first
   access (#5489), and an error unless extraction finished.
-- [ ] 2.2 `Close` removes the extraction directory.
-- [ ] 2.3 Run the Vulnerabilities e2e on a GitLab project with a known
+- [x] 2.2 `Close` removes the extraction directory.
+- [x] 2.3 Run the Vulnerabilities e2e on a GitLab project with a known
   vulnerable lockfile and record the before and after scores in
   #5489 or #5056.
 
 ## 3. Download failures
 
-- [ ] 3.1 GitHub, building on
-  [#5559](https://github.com/ossf/scorecard/pull/5559) (#5558), and
-  GitLab ([#5574](https://github.com/ossf/scorecard/issues/5574))
-  return setup errors for non-200 status, transport and copy errors,
-  and corrupted archives.
+GitHub is done in [#5559](https://github.com/ossf/scorecard/pull/5559)
+(#5558); GitLab remains
+([#5574](https://github.com/ossf/scorecard/issues/5574)).
+
+- [ ] 3.1 GitHub and GitLab return setup errors for non-200 status,
+  transport and copy errors, and corrupted archives.
 - [ ] 3.2 On HTTP 400 or 404, return an empty file set only when the
-  repository has no commits. A body copy that fails mid-download
-  (`clients/githubrepo/tarball.go:154-157`) is an error. #5559 leaves
-  both paths as they are.
+  repository has no commits. A body copy that fails mid-download is an
+  error.
 - [ ] 3.3 Tests for each failure case and for an empty `.github`
   repository.
 
