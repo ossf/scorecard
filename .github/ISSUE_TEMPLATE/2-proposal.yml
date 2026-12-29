@@ -17,6 +17,7 @@ body:
         - Detection
         - New probe
         - New check
+        - New forge
         - Other
     validations:
       required: true
@@ -41,6 +42,17 @@ body:
       description: Link related issues and say how this differs, or list what you searched for.
     validations:
       required: true
+  - type: textarea
+    id: forge
+    attributes:
+      label: Forge details (optional, for a new forge)
+      description: >-
+        See "Proposing a forge" in `docs/forges.md`.
+        Cover public instances and self-hosted configuration; URL forms accepted and rejected;
+        supported forge versions; API docs, credentials and token scopes, rate limits;
+        how files are fetched, and at a given commit; test repositories with known-good and
+        known-bad examples; projects that would use it; for each `clients.RepoClient` method,
+        whether the API can supply it; and the checks the first pull request enables and leaves out.
   - type: textarea
     id: data
     attributes:

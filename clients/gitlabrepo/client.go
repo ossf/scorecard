@@ -22,6 +22,7 @@ import (
 	"io"
 	"log"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/hashicorp/go-cleanhttp"
@@ -113,6 +114,14 @@ func (client *Client) InitRepo(inputRepo clients.Repo, commitSHA string, commitD
 		client.repourl.owner = repo.Owner.Username
 	}
 
+	if strings.EqualFold(commitSHA, clients.HeadSHA) {
+		pinned, err := client.resolveHead(client.repourl.projectID, client.repourl.defaultBranch)
+		if err != nil {
+			return err
+		}
+		client.repourl.pinnedSHA = pinned
+	}
+
 	// Init contributorsHandler
 	client.contributors.init(client.repourl)
 
@@ -156,12 +165,33 @@ func (client *Client) InitRepo(inputRepo clients.Repo, commitSHA string, commitD
 	client.licenses.init(client.repourl, repo)
 
 	// Init tarballHandler
-	client.tarball.init(client.ctx, client.repourl, repo, commitSHA)
+	client.tarball.init(client.ctx, client.repourl, repo, client.repourl.fileRef())
 
 	// Init graphqlHandler
 	client.graphql.init(client.ctx, client.repourl)
 
 	return nil
+}
+
+// resolveHead returns the commit the default branch points to, so files
+// and the reported commit come from the same commit even if a push lands
+// during the scan. A project with no default branch or no commits has
+// nothing to pin and returns "" with no error.
+func (client *Client) resolveHead(projectID, branch string) (string, error) {
+	if branch == "" {
+		return "", nil
+	}
+	b, resp, err := client.glClient.Branches.GetBranch(projectID, branch)
+	if err != nil {
+		if resp != nil && resp.StatusCode == http.StatusNotFound {
+			return "", nil
+		}
+		return "", sce.WithMessage(sce.ErrRepoUnreachable, fmt.Sprintf("resolving HEAD: %v", err))
+	}
+	if b == nil || b.Commit == nil {
+		return "", nil
+	}
+	return b.Commit.ID, nil
 }
 
 func (client *Client) URI() string {
@@ -297,8 +327,17 @@ func newHTTPClient() *http.Client {
 }
 
 func CreateGitlabClientWithToken(ctx context.Context, token, host string) (clients.RepoClient, error) {
-	url := "https://" + host
-	client, err := gitlab.NewClient(token, gitlab.WithBaseURL(url), gitlab.WithHTTPClient(newHTTPClient()))
+	c, err := newClient(ctx, token, "https://"+host)
+	if err != nil {
+		return nil, err
+	}
+	return c, nil
+}
+
+// newClient returns a client whose API requests go to the GitLab instance
+// at baseURL, such as https://gitlab.com.
+func newClient(ctx context.Context, token, baseURL string) (*Client, error) {
+	client, err := gitlab.NewClient(token, gitlab.WithBaseURL(baseURL), gitlab.WithHTTPClient(newHTTPClient()))
 	if err != nil {
 		return nil, fmt.Errorf("could not create gitlab client with error: %w", err)
 	}

@@ -405,3 +405,102 @@ func TestGetEnabled(t *testing.T) {
 		})
 	}
 }
+
+func TestGetEnabledWithSkipped(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name                 string
+		policyFile           string
+		repoType             clients.RepoType
+		argsChecks           []string
+		requiredRequestTypes []checker.RequestType
+		wantSkipped          []string
+		wantEnabled          int
+	}{
+		{
+			name:        "named check unsupported on GitLab is reported with its registered name",
+			argsChecks:  []string{"signed-releases", "Signed-Releases", "License"},
+			repoType:    clients.RepoTypeGitLab,
+			wantEnabled: 1,
+			wantSkipped: []string{"Signed-Releases"},
+		},
+		{
+			name:        "default checks on GitLab",
+			repoType:    clients.RepoTypeGitLab,
+			wantEnabled: 12,
+			wantSkipped: []string{
+				"Contributors", "Dangerous-Workflow", "Packaging", "SAST",
+				"Signed-Releases", "Token-Permissions",
+			},
+		},
+		{
+			name:        "default checks on Azure DevOps",
+			repoType:    clients.RepoTypeAzureDevOps,
+			wantEnabled: 13,
+			wantSkipped: []string{
+				"Dangerous-Workflow", "Maintained", "Packaging",
+				"Signed-Releases", "Token-Permissions",
+			},
+		},
+		{
+			name:        "default checks on GitHub skip nothing",
+			repoType:    clients.RepoTypeGitHub,
+			wantEnabled: 18,
+		},
+		{
+			name:                 "request-mode skips are not reported for local directories",
+			requiredRequestTypes: []checker.RequestType{checker.FileBased},
+			repoType:             clients.RepoTypeLocal,
+			wantEnabled:          11,
+		},
+		{
+			name:        "empty repo type reports nothing",
+			argsChecks:  []string{"Signed-Releases"},
+			repoType:    "",
+			wantEnabled: 1,
+		},
+		{
+			name:        "policy check unsupported on Azure DevOps",
+			policyFile:  "testdata/policy-ok.yaml",
+			repoType:    clients.RepoTypeAzureDevOps,
+			wantEnabled: 2,
+			wantSkipped: []string{"Token-Permissions"},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			var sp *ScorecardPolicy
+			if tt.policyFile != "" {
+				policyBytes, err := os.ReadFile(tt.policyFile)
+				if err != nil {
+					t.Fatalf("reading policy file: %v", err)
+				}
+				sp, err = parseFromYAML(policyBytes)
+				if err != nil {
+					t.Fatalf("parsing policy file: %v", err)
+				}
+			}
+
+			enabled, skipped, err := GetEnabledWithSkipped(sp, tt.argsChecks, tt.requiredRequestTypes, tt.repoType)
+			if err != nil {
+				t.Fatalf("unexpected error: %v", err)
+			}
+			if len(enabled) != tt.wantEnabled {
+				t.Errorf("enabled checks: got %d, want %d", len(enabled), tt.wantEnabled)
+			}
+			var gotSkipped []string
+			for _, s := range skipped {
+				if s.RepoType != tt.repoType {
+					t.Errorf("skipped %s: repo type %q, want %q", s.Name, s.RepoType, tt.repoType)
+				}
+				gotSkipped = append(gotSkipped, s.Name)
+			}
+			if diff := cmp.Diff(tt.wantSkipped, gotSkipped); diff != "" {
+				t.Errorf("skipped checks mismatch (-want +got):\n%s", diff)
+			}
+		})
+	}
+}

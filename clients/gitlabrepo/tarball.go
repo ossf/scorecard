@@ -66,11 +66,14 @@ func extractAndValidateArchivePath(path, dest string) (string, error) {
 }
 
 type tarballHandler struct {
-	errSetup    error
-	once        *sync.Once
-	ctx         context.Context
-	repo        *gitlab.Project
-	repourl     *Repo
+	errSetup error
+	once     *sync.Once
+	ctx      context.Context
+	repo     *gitlab.Project
+	repourl  *Repo
+	// baseURL is the GitLab instance archive and CI lint requests go to.
+	// Empty means https:// and the repository's host.
+	baseURL     string
 	commitSHA   string
 	tempDir     string
 	tempTarFile string
@@ -120,9 +123,16 @@ func (handler *tarballHandler) setup() error {
 	return handler.errSetup
 }
 
+func (handler *tarballHandler) instanceURL() string {
+	if handler.baseURL != "" {
+		return handler.baseURL
+	}
+	return "https://" + handler.repourl.Host()
+}
+
 func (handler *tarballHandler) getTarball() error {
-	url := fmt.Sprintf("https://%s/api/v4/projects/%d/repository/archive.tar.gz?sha=%s",
-		handler.repourl.Host(), handler.repo.ID, handler.commitSHA)
+	url := fmt.Sprintf("%s/api/v4/projects/%d/repository/archive.tar.gz?sha=%s",
+		handler.instanceURL(), handler.repo.ID, handler.commitSHA)
 
 	// Create a temp file.  This automatically appends a random number to the name.
 	tempDir, err := os.MkdirTemp("", repoDir)
@@ -138,9 +148,9 @@ func (handler *tarballHandler) getTarball() error {
 	if err != nil {
 		return fmt.Errorf("gitlab.apiFunction: %w", err)
 	}
-	// Gitlab url for pulling combined ci
-	url = fmt.Sprintf("https://%s/api/v4/projects/%d/ci/lint",
-		handler.repourl.Host(), handler.repo.ID)
+	// Gitlab url for pulling combined ci, read at the archive's commit.
+	url = fmt.Sprintf("%s/api/v4/projects/%d/ci/lint?content_ref=%s",
+		handler.instanceURL(), handler.repo.ID, handler.commitSHA)
 	ciFile, err := os.CreateTemp(tempDir, "gitlabscorecard_lint*.json")
 	if err != nil {
 		return fmt.Errorf("os.CreateTemp: %w", err)

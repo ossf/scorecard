@@ -129,6 +129,78 @@ func TestHandlerCommitSHA(t *testing.T) {
 	}
 }
 
+// A push between resolving the commit and cloning moves the branch tip past
+// it, so the shallow clone doesn't hold the commit until it's fetched.
+func TestHandlerCommitBehindTip(t *testing.T) {
+	t.Parallel()
+
+	dir := setupGitRepo(t)
+	r, err := git.PlainOpen(dir)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	head, err := r.Head()
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	pinned := head.Hash().String()
+	// GitHub and GitLab allow fetching a reachable commit by SHA.
+	cfg, err := r.Config()
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	cfg.Raw.Section("uploadpack").SetOption("allowReachableSHA1InWant", "true")
+	if err := r.SetConfig(cfg); err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	var h Handler
+	h.Init(context.Background(), dir, pinned)
+	t.Cleanup(func() {
+		if err := h.Cleanup(); err != nil {
+			t.Errorf("Cleanup() failed: %v", err)
+		}
+	})
+
+	w, err := r.Worktree()
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	for name, body := range map[string]string{"example.txt": "pushed", "new.txt": "new"} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(body), 0o600); err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		if _, err := w.Add(name); err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+	}
+	if _, err := w.Commit("push", &git.CommitOptions{
+		Author: &object.Signature{Name: "John Doe", Email: "john@doe.org"},
+	}); err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	files, err := h.ListFiles(func(string) (bool, error) { return true, nil })
+	if err != nil {
+		t.Fatalf("ListFiles() unexpected error: %v", err)
+	}
+	if diff := cmp.Diff([]string{"example.txt"}, files); diff != "" {
+		t.Errorf("ListFiles() mismatch (-want +got):\n%s", diff)
+	}
+	rc, err := h.GetFile("example.txt")
+	if err != nil {
+		t.Fatalf("GetFile() unexpected error: %v", err)
+	}
+	defer rc.Close()
+	contents, err := io.ReadAll(rc)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if got := string(contents); got != "hello world!" {
+		t.Errorf("GetFile(example.txt) = %q, want %q", got, "hello world!")
+	}
+}
+
 func TestHandlerPathTraversal(t *testing.T) {
 	t.Parallel()
 	dir := setupGitRepo(t)
