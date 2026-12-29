@@ -86,7 +86,8 @@ Done for GitHub in [#5559](https://github.com/ossf/scorecard/pull/5559)
   it as an unsupported check.
 - [x] 6.5 Generate the per-type status in `checks.yaml`; extend
   `make validate-docs` for drift and missing capabilities.
-- [ ] 6.6 Generate or delete the probe `ecosystem.clients` field.
+- [x] 6.6 Generate or delete the probe `ecosystem.clients` field
+  (deleted).
 - [x] 6.7 Test that the checks run and the checks reported as skipped
   per repository type are the same as before this change.
 
@@ -94,5 +95,5 @@ Done for GitHub in [#5559](https://github.com/ossf/scorecard/pull/5559)
 
 - [x] 7.1 Release notes: `checker.GetClients` order, host-match errors,
   download failures, GitLab Vulnerabilities.
-- [ ] 7.2 `make all`; `openspec validate --strict` on this change.
-- [ ] 7.3 Archive this change in the last PR of the series.
+- [x] 7.2 `make all`; `openspec validate --strict` on this change.
+- [x] 7.3 Archive this change in the last PR of the series.
