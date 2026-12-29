@@ -64,8 +64,8 @@ func replaceTable(doc, tbl string) (string, error) {
 }
 
 // StaleForges names the forges whose row in doc's forge table differs from
-// the registry or is missing, then any forge the table lists that the
-// registry lacks. A table that differs only in its header or row order
+// the registry, is missing, or appears more than once, then any forge the
+// table lists that the registry lacks. A table that differs only in its header or row order
 // names none.
 func StaleForges(doc string) ([]string, error) {
 	return staleForges(doc, registry)
@@ -77,17 +77,19 @@ func staleForges(doc string, entries []Entry) ([]string, error) {
 		return nil, err
 	}
 	rows := map[string]string{}
+	count := map[string]int{}
 	var listed []string
 	for _, line := range strings.Split(doc[begin:end], "\n") {
 		if name, ok := rowForge(line); ok {
 			rows[name] = strings.TrimSpace(line)
+			count[name]++
 			listed = append(listed, name)
 		}
 	}
 	var stale []string
 	for i := range entries {
 		name := entries[i].Name
-		if got, ok := rows[name]; !ok || got != row(&entries[i]) {
+		if got, ok := rows[name]; !ok || count[name] > 1 || got != row(&entries[i]) {
 			stale = append(stale, name)
 		}
 		delete(rows, name)

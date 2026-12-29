@@ -470,6 +470,8 @@ func TestStaleForges(t *testing.T) {
 		{name: "reordered", doc: doc(rowB, rowA)},
 		{name: "tier changed", doc: doc(rowA, "| B | supported |  |"), want: []string{"B"}},
 		{name: "row missing", doc: doc(rowB), want: []string{"A"}},
+		{name: "stale row then current duplicate", doc: doc(rowA, "| B | supported |  |", rowB), want: []string{"B"}},
+		{name: "current row duplicated", doc: doc(rowA, rowB, rowA), want: []string{"A"}},
 		{name: "unknown forge", doc: doc(rowA, rowB, "| C | supported |  |"), want: []string{"C"}},
 		{name: "no markers", doc: "intro\n", wantErr: errTableMarkers},
 	}
