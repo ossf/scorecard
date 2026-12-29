@@ -15,23 +15,34 @@
 package gitearepo
 
 import (
+	"archive/tar"
+	"compress/gzip"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"net/http"
 	"net/url"
 	"os"
+	"path/filepath"
+	"sort"
 	"strings"
 	"time"
 
 	"github.com/ossf/scorecard/v5/clients"
 )
 
+const (
+	maxArchiveEntries = 100000
+	maxArchiveBytes   = 200 << 20
+)
+
 var (
 	errUnsupportedRepoType = errors.New("unsupported repository type for gitearepo client")
 	errUnexpectedStatus    = errors.New("unexpected HTTP status from Gitea/Forgejo API")
+	errEmptyRepo           = errors.New("repository has no commits")
 )
 
 type apiRepo struct {
@@ -43,13 +54,6 @@ type apiRepo struct {
 type apiBranch struct {
 	Name      string `json:"name"`
 	Protected bool   `json:"protected"`
-}
-
-type apiTreeResponse struct {
-	Tree []struct {
-		Path string `json:"path"`
-		Type string `json:"type"`
-	} `json:"tree"`
 }
 
 type apiCommit struct {
@@ -131,7 +135,11 @@ type Client struct {
 	repo       *Repo
 	repoInfo   *apiRepo
 	commitSHA  string
-	files      []string
+	// snapshotDir is the extracted repository; tempDir is its parent when
+	// the archive has a top-level directory, so Close removes both.
+	tempDir     string
+	snapshotDir string
+	emptyRepo   bool
 }
 
 // CreateGiteaClient creates a new RepoClient for a Gitea, Forgejo, or Codeberg host.
@@ -142,20 +150,58 @@ func CreateGiteaClient(ctx context.Context, host string) (clients.RepoClient, er
 	}
 	baseURL = strings.TrimRight(baseURL, "/")
 
-	token := ""
-	for _, envKey := range []string{"GITEA_AUTH_TOKEN", "FORGEJO_AUTH_TOKEN", "CODEBERG_AUTH_TOKEN"} {
-		if v := strings.TrimSpace(os.Getenv(envKey)); v != "" {
-			token = v
-			break
-		}
-	}
+	token := tokenForHost(host)
 
 	return &Client{
-		ctx:        ctx,
-		httpClient: &http.Client{Timeout: 30 * time.Second},
-		baseURL:    baseURL,
-		token:      token,
+		ctx: ctx,
+		httpClient: &http.Client{
+			Timeout: 30 * time.Second,
+			CheckRedirect: func(req *http.Request, via []*http.Request) error {
+				// A token for one origin must not follow a redirect to
+				// another, or a hostile redirect could capture it.
+				if len(via) > 0 && (req.URL.Host != via[0].URL.Host || req.URL.Scheme != via[0].URL.Scheme) {
+					req.Header.Del("Authorization")
+				}
+				return nil
+			},
+		},
+		baseURL: baseURL,
+		token:   token,
 	}, nil
+}
+
+// tokenForHost returns the token configured for host, and nothing else. A
+// token for a different instance is never sent, so a GITEA_AUTH_TOKEN for one
+// self-hosted instance cannot reach Codeberg or another Forgejo.
+func tokenForHost(host string) string {
+	host = strings.TrimSpace(host)
+	if _, after, ok := strings.Cut(host, "://"); ok {
+		host = after
+	}
+	host = strings.TrimRight(host, "/")
+	if strings.EqualFold(host, CodebergHost) {
+		return strings.TrimSpace(os.Getenv("CODEBERG_AUTH_TOKEN"))
+	}
+	for _, envKey := range []string{"GITEA_HOST", "FORGEJO_HOST"} {
+		configured := normalizeHost(os.Getenv(envKey))
+		if configured == "" || !strings.EqualFold(host, configured) {
+			continue
+		}
+		if envKey == "FORGEJO_HOST" {
+			return strings.TrimSpace(os.Getenv("FORGEJO_AUTH_TOKEN"))
+		}
+		return strings.TrimSpace(os.Getenv("GITEA_AUTH_TOKEN"))
+	}
+	return ""
+}
+
+// normalizeHost strips a scheme and trailing slash from a configured host.
+func normalizeHost(host string) string {
+	host = strings.TrimSpace(host)
+	if _, after, ok := strings.Cut(host, "://"); ok {
+		host = after
+	}
+	return strings.TrimRight(host, "/")
 }
 
 func (c *Client) doGet(endpoint string) (*http.Response, error) {
@@ -207,6 +253,8 @@ func (c *Client) ref() string {
 }
 
 // InitRepo initializes the client for the given repository and commit SHA.
+// A HEAD commit is resolved to the default branch's current commit, so later
+// reads use that snapshot and do not follow pushes made after initialization.
 func (c *Client) InitRepo(repo clients.Repo, commitSHA string, _ int) error {
 	r, ok := repo.(*Repo)
 	if !ok {
@@ -214,14 +262,51 @@ func (c *Client) InitRepo(repo clients.Repo, commitSHA string, _ int) error {
 	}
 	c.repo = r
 	c.commitSHA = commitSHA
-	c.files = nil
+	c.tempDir = ""
+	c.snapshotDir = ""
+	c.emptyRepo = false
 
 	var info apiRepo
 	if _, err := c.getJSON(c.apiRepoPath(), &info); err != nil {
 		return fmt.Errorf("fetching repo metadata: %w", err)
 	}
 	c.repoInfo = &info
+
+	if strings.EqualFold(commitSHA, clients.HeadSHA) {
+		sha, err := c.headSHA(info.DefaultBranch)
+		if errors.Is(err, errEmptyRepo) {
+			c.emptyRepo = true
+			c.commitSHA = ""
+			return nil
+		}
+		if err != nil {
+			return fmt.Errorf("resolving default branch: %w", err)
+		}
+		c.commitSHA = sha
+	}
 	return nil
+}
+
+// headSHA returns the commit a branch points to, or errEmptyRepo when the
+// branch does not exist.
+func (c *Client) headSHA(branch string) (string, error) {
+	var b struct {
+		Commit struct {
+			ID string `json:"id"`
+		} `json:"commit"`
+	}
+	path := fmt.Sprintf("%s/branches/%s", c.apiRepoPath(), url.PathEscape(branch))
+	status, err := c.getJSON(path, &b)
+	if err != nil {
+		if status == http.StatusNotFound {
+			return "", errEmptyRepo
+		}
+		return "", err
+	}
+	if b.Commit.ID == "" {
+		return "", errEmptyRepo
+	}
+	return b.Commit.ID, nil
 }
 
 // URI returns the repository URI.
@@ -240,58 +325,217 @@ func (c *Client) IsArchived() (bool, error) {
 	return c.repoInfo.Archived, nil
 }
 
-// ListFiles returns repository file paths matching predicate.
+// ListFiles returns repository file paths matching predicate. Files come
+// from the archive of the commit resolved at InitRepo, so a push after
+// initialization does not change the result.
 func (c *Client) ListFiles(predicate func(string) (bool, error)) ([]string, error) {
-	if c.files == nil {
-		var tree apiTreeResponse
-		path := fmt.Sprintf("%s/git/trees/%s?recursive=1", c.apiRepoPath(), url.PathEscape(c.ref()))
-		if _, err := c.getJSON(path, &tree); err != nil {
-			return nil, fmt.Errorf("listing files: %w", err)
-		}
-		files := make([]string, 0, len(tree.Tree))
-		for _, entry := range tree.Tree {
-			if entry.Type == "blob" {
-				files = append(files, entry.Path)
-			}
-		}
-		c.files = files
+	root, err := c.ensureSnapshot()
+	if err != nil {
+		return nil, fmt.Errorf("listing files: %w", err)
 	}
-
-	var matched []string
-	for _, f := range c.files {
-		ok, err := predicate(f)
+	var files []string
+	err = filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
 		if err != nil {
-			return nil, err
+			return err
+		}
+		if d.IsDir() || !d.Type().IsRegular() {
+			return nil
+		}
+		rel, err := filepath.Rel(root, path)
+		if err != nil {
+			return err
+		}
+		name := filepath.ToSlash(rel)
+		ok, err := predicate(name)
+		if err != nil {
+			return err
 		}
 		if ok {
-			matched = append(matched, f)
+			files = append(files, name)
 		}
+		return nil
+	})
+	if err != nil {
+		return nil, fmt.Errorf("walking files: %w", err)
 	}
-	return matched, nil
+	sort.Strings(files)
+	return files, nil
 }
 
-// LocalPath is not supported for remote Gitea/Forgejo repositories.
+// LocalPath returns the local snapshot of the commit resolved at InitRepo.
+// Close removes it.
 func (c *Client) LocalPath() (string, error) {
-	return "", clients.ErrUnsupportedFeature
+	root, err := c.ensureSnapshot()
+	if err != nil {
+		return "", err
+	}
+	return root, nil
 }
 
-// GetFileReader returns a reader for the raw contents of filename at the active ref.
+// GetFileReader returns a reader for the contents of filename in the
+// snapshot of the commit resolved at InitRepo.
 func (c *Client) GetFileReader(filename string) (io.ReadCloser, error) {
-	endpoint := fmt.Sprintf("%s%s/raw/%s?ref=%s",
+	root, err := c.ensureSnapshot()
+	if err != nil {
+		return nil, fmt.Errorf("reading %s: %w", filename, err)
+	}
+	clean := filepath.Clean(filepath.FromSlash(filename))
+	if filepath.IsAbs(clean) || clean == ".." || strings.HasPrefix(clean, ".."+string(os.PathSeparator)) {
+		return nil, fmt.Errorf("invalid file path %q", filename)
+	}
+	f, err := os.Open(filepath.Join(root, clean))
+	if err != nil {
+		return nil, fmt.Errorf("reading %s: %w", filename, err)
+	}
+	return f, nil
+}
+
+// ensureSnapshot extracts the archive of the active commit once and returns
+// the directory holding its files.
+func (c *Client) ensureSnapshot() (string, error) {
+	if c.snapshotDir != "" {
+		return c.snapshotDir, nil
+	}
+	if c.repo == nil {
+		return "", errors.New("gitea client: repository not initialized")
+	}
+	dir, err := os.MkdirTemp("", "scorecard-gitea-")
+	if err != nil {
+		return "", fmt.Errorf("creating local directory: %w", err)
+	}
+	c.tempDir = dir
+
+	if c.emptyRepo {
+		c.snapshotDir = dir
+		return dir, nil
+	}
+
+	endpoint := fmt.Sprintf("%s/api/v1/repos/%s/%s/archive/%s.tar.gz",
 		c.baseURL,
-		c.apiRepoPath(),
-		url.PathEscape(filename),
-		url.QueryEscape(c.ref()),
+		url.PathEscape(c.repo.owner),
+		url.PathEscape(c.repo.repo),
+		url.PathEscape(c.ref()),
 	)
 	resp, err := c.doGet(endpoint)
 	if err != nil {
-		return nil, err
+		os.RemoveAll(dir)
+		c.tempDir = ""
+		return "", err
 	}
+	defer resp.Body.Close()
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		resp.Body.Close()
-		return nil, fmt.Errorf("%w: %d for %s", errUnexpectedStatus, resp.StatusCode, filename)
+		os.RemoveAll(dir)
+		c.tempDir = ""
+		return "", fmt.Errorf("%w: %d downloading archive", errUnexpectedStatus, resp.StatusCode)
 	}
-	return resp.Body, nil
+	if err := extractArchive(resp.Body, dir); err != nil {
+		os.RemoveAll(dir)
+		c.tempDir = ""
+		return "", err
+	}
+	root, err := archiveRoot(dir)
+	if err != nil {
+		os.RemoveAll(dir)
+		c.tempDir = ""
+		return "", err
+	}
+	c.snapshotDir = root
+	return root, nil
+}
+
+// extractArchive writes the regular files in r to dest. Symbolic and hard
+// links are skipped, and entries that escape dest are rejected, so a
+// malicious archive cannot write outside it.
+func extractArchive(r io.Reader, dest string) error {
+	gz, err := gzip.NewReader(r)
+	if err != nil {
+		return fmt.Errorf("reading archive: %w", err)
+	}
+	defer gz.Close()
+
+	tr := tar.NewReader(gz)
+	var entries, bytes int64
+	top := ""
+	for {
+		hdr, err := tr.Next()
+		if err == io.EOF {
+			break
+		}
+		if err != nil {
+			return fmt.Errorf("reading archive: %w", err)
+		}
+		entries++
+		if entries > maxArchiveEntries {
+			return fmt.Errorf("archive has too many entries (more than %d)", maxArchiveEntries)
+		}
+		bytes += hdr.Size
+		if bytes > maxArchiveBytes {
+			return fmt.Errorf("archive is too large (more than %d bytes)", maxArchiveBytes)
+		}
+		if hdr.Name == "." {
+			continue
+		}
+		name := filepath.ToSlash(hdr.Name)
+		// Gitea archives wrap the tree in one top-level directory; every
+		// entry must live under it, so a root-level entry is an escape.
+		component := name
+		if i := strings.IndexByte(component, '/'); i >= 0 {
+			component = component[:i]
+		}
+		if top == "" {
+			top = component
+		} else if component != top {
+			return fmt.Errorf("archive contains a path outside %q: %q", top, name)
+		}
+		if !filepath.IsLocal(hdr.Name) {
+			return fmt.Errorf("archive contains an unsafe path %q", hdr.Name)
+		}
+		target := filepath.Join(dest, filepath.FromSlash(hdr.Name))
+		rel, err := filepath.Rel(dest, target)
+		if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(os.PathSeparator)) ||
+			(rel != top && !strings.HasPrefix(rel, top+string(os.PathSeparator))) {
+			return fmt.Errorf("archive contains an unsafe path %q", hdr.Name)
+		}
+		switch hdr.Typeflag {
+		case tar.TypeDir:
+			if err := os.MkdirAll(target, 0o755); err != nil {
+				return fmt.Errorf("creating %s: %w", hdr.Name, err)
+			}
+		case tar.TypeReg, tar.TypeRegA:
+			if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
+				return fmt.Errorf("creating directory for %s: %w", hdr.Name, err)
+			}
+			f, err := os.OpenFile(target, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, os.FileMode(hdr.Mode)&0o777)
+			if err != nil {
+				return fmt.Errorf("creating %s: %w", hdr.Name, err)
+			}
+			if _, err := io.Copy(f, tr); err != nil {
+				f.Close()
+				return fmt.Errorf("writing %s: %w", hdr.Name, err)
+			}
+			if err := f.Close(); err != nil {
+				return fmt.Errorf("closing %s: %w", hdr.Name, err)
+			}
+		case tar.TypeSymlink, tar.TypeLink:
+			// Skip links: the local path holds regular files only.
+		default:
+			// Skip devices, FIFOs, and sockets.
+		}
+	}
+	return nil
+}
+
+// archiveRoot returns the directory holding the repository files. Gitea
+// archives contain one top-level directory; if they do not, dest is the root.
+func archiveRoot(dir string) (string, error) {
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return "", err
+	}
+	if len(entries) == 1 && entries[0].IsDir() {
+		return filepath.Join(dir, entries[0].Name()), nil
+	}
+	return dir, nil
 }
 
 // GetBranch returns branch metadata and protection status.
@@ -413,20 +657,16 @@ func (c *Client) ListReleases() ([]clients.Release, error) {
 	return releases, nil
 }
 
-// IsReleaseImmutable returns false as Gitea/Forgejo does not expose GitHub immutable releases.
+// IsReleaseImmutable is not supported: Gitea/Forgejo does not expose
+// GitHub's immutable releases.
 func (c *Client) IsReleaseImmutable(_, _, _ string) (bool, error) {
-	return false, nil
+	return false, clients.ErrUnsupportedFeature
 }
 
 // ListContributors returns repository collaborators/contributors.
 func (c *Client) ListContributors() ([]clients.User, error) {
 	var raw []apiUser
-	path := fmt.Sprintf("%s/collaborators", c.apiRepoPath())
-	status, err := c.getJSON(path, &raw)
-	if err != nil {
-		if status == http.StatusUnauthorized || status == http.StatusForbidden || status == http.StatusNotFound {
-			return nil, nil
-		}
+	if _, err := c.getJSON(c.apiRepoPath()+"/collaborators", &raw); err != nil {
 		return nil, fmt.Errorf("listing contributors: %w", err)
 	}
 	users := make([]clients.User, 0, len(raw))
@@ -442,15 +682,11 @@ func (c *Client) ListContributors() ([]clients.User, error) {
 // ListSuccessfulWorkflowRuns returns successful Forgejo/Gitea Actions workflow runs.
 func (c *Client) ListSuccessfulWorkflowRuns(_ string) ([]clients.WorkflowRun, error) {
 	var raw apiActionRunsResponse
-	path := fmt.Sprintf("%s/actions/runs", c.apiRepoPath())
-	status, err := c.getJSON(path, &raw)
+	_, err := c.getJSON(c.apiRepoPath()+"/actions/runs", &raw)
 	if err != nil {
-		if status == http.StatusNotFound || status == http.StatusUnauthorized || status == http.StatusForbidden {
-			return nil, nil
-		}
 		return nil, fmt.Errorf("listing workflow runs: %w", err)
 	}
-	var runs []clients.WorkflowRun
+	runs := make([]clients.WorkflowRun, 0, len(raw.WorkflowRuns))
 	for _, r := range raw.WorkflowRuns {
 		if strings.EqualFold(r.Status, "completed") && strings.EqualFold(r.Conclusion, "success") {
 			runs = append(runs, clients.WorkflowRun{
@@ -488,12 +724,7 @@ func (c *Client) ListStatuses(ref string) ([]clients.Status, error) {
 // ListWebhooks returns webhooks configured on the repository.
 func (c *Client) ListWebhooks() ([]clients.Webhook, error) {
 	var raw []apiWebhook
-	path := fmt.Sprintf("%s/hooks", c.apiRepoPath())
-	status, err := c.getJSON(path, &raw)
-	if err != nil {
-		if status == http.StatusUnauthorized || status == http.StatusForbidden || status == http.StatusNotFound {
-			return nil, nil
-		}
+	if _, err := c.getJSON(c.apiRepoPath()+"/hooks", &raw); err != nil {
 		return nil, fmt.Errorf("listing webhooks: %w", err)
 	}
 	hooks := make([]clients.Webhook, 0, len(raw))
@@ -533,7 +764,16 @@ func (c *Client) SearchCommits(_ clients.SearchCommitsOptions) ([]clients.Commit
 	return nil, clients.ErrUnsupportedFeature
 }
 
-// Close releases client resources.
+// Close releases the client's local snapshot.
 func (c *Client) Close() error {
+	var err error
+	if c.tempDir != "" {
+		err = os.RemoveAll(c.tempDir)
+		c.tempDir = ""
+		c.snapshotDir = ""
+	}
+	if err != nil {
+		return fmt.Errorf("removing local snapshot: %w", err)
+	}
 	return nil
 }

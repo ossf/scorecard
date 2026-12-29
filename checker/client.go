@@ -17,14 +17,11 @@ package checker
 import (
 	"context"
 	"fmt"
-	"os"
 
 	"github.com/ossf/scorecard/v5/clients"
-	azdorepo "github.com/ossf/scorecard/v5/clients/azuredevopsrepo"
-	ghrepo "github.com/ossf/scorecard/v5/clients/githubrepo"
-	glrepo "github.com/ossf/scorecard/v5/clients/gitlabrepo"
 	"github.com/ossf/scorecard/v5/clients/localdir"
 	"github.com/ossf/scorecard/v5/clients/ossfuzz"
+	"github.com/ossf/scorecard/v5/internal/forge"
 	"github.com/ossf/scorecard/v5/internal/packageclient"
 	"github.com/ossf/scorecard/v5/log"
 )
@@ -58,44 +55,23 @@ func GetClients(ctx context.Context, repoURI, localURI string, logger *log.Logge
 			retErr
 	}
 
-	_, experimental := os.LookupEnv("SCORECARD_EXPERIMENTAL")
-	var repoClient clients.RepoClient
-
-	if experimental {
-		repo, makeRepoError = azdorepo.MakeAzureDevOpsRepo(repoURI)
-		if repo != nil && makeRepoError == nil {
-			repoClient, makeRepoError = azdorepo.CreateAzureDevOpsClient(ctx, repo)
-		}
-		if azdorepo.HasAzureDevOpsHost(repoURI) && (makeRepoError != nil || repo == nil) {
-			return repo,
-				nil,
-				nil,
-				nil,
-				nil,
-				packageclient.CreateDepsDevClient(),
-				fmt.Errorf("error making azure devops repo: %w", makeRepoError)
-		}
+	repo, makeRepoError = forge.Resolve(repoURI)
+	if makeRepoError != nil {
+		return repo,
+			nil,
+			nil,
+			nil,
+			nil,
+			packageclient.CreateDepsDevClient(),
+			fmt.Errorf("error making repo: %w", makeRepoError)
 	}
-
-	if makeRepoError != nil || repo == nil {
-		repo, makeRepoError = glrepo.MakeGitlabRepo(repoURI)
-		if repo != nil && makeRepoError == nil {
-			repoClient, makeRepoError = glrepo.CreateGitlabClient(ctx, repo.Host())
-		}
+	entry, err := forge.ForType(repo.Type())
+	if err != nil {
+		return repo, nil, nil, nil, nil, packageclient.CreateDepsDevClient(), fmt.Errorf("getting forge: %w", err)
 	}
-
-	if makeRepoError != nil || repo == nil {
-		repo, makeRepoError = ghrepo.MakeGithubRepo(repoURI)
-		if makeRepoError != nil {
-			return repo,
-				nil,
-				nil,
-				nil,
-				nil,
-				packageclient.CreateDepsDevClient(),
-				fmt.Errorf("error making github repo: %w", makeRepoError)
-		}
-		repoClient = ghrepo.CreateGithubRepoClient(ctx, logger)
+	repoClient, err := entry.NewClient(ctx, repo, forge.ClientOptions{Logger: logger})
+	if err != nil {
+		return repo, nil, nil, nil, nil, packageclient.CreateDepsDevClient(), fmt.Errorf("creating repo client: %w", err)
 	}
 
 	return repo, /*repo*/

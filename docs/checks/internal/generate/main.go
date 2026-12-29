@@ -14,19 +14,40 @@
 package main
 
 import (
+	"bytes"
+	"flag"
 	"fmt"
 	"os"
 	"sort"
 
 	docs "github.com/ossf/scorecard/v5/docs/checks"
+	"github.com/ossf/scorecard/v5/docs/checks/internal"
+	"github.com/ossf/scorecard/v5/internal/checksupport"
 )
 
 func main() {
-	if len(os.Args) != 2 {
-		//nolint:err113
-		panic(fmt.Errorf("usage: %s filename", os.Args[0]))
+	repos := flag.String("repos", "",
+		"regenerate the repos: lines in this checks.yaml from the check support declarations")
+	readme := flag.String("readme", "",
+		"regenerate the status columns of the check table in this README from the check support declarations")
+	flag.Parse()
+	if *repos != "" {
+		if err := generateRepos(*repos); err != nil {
+			panic(err)
+		}
+		return
 	}
-	yamlFile := os.Args[1]
+	if *readme != "" {
+		if err := generateReadme(*readme); err != nil {
+			panic(err)
+		}
+		return
+	}
+	if flag.NArg() != 1 {
+		//nolint:err113
+		panic(fmt.Errorf("usage: %s filename | -repos checks.yaml | -readme README.md", os.Args[0]))
+	}
+	yamlFile := flag.Arg(0)
 
 	m, err := docs.Read()
 	if err != nil {
@@ -38,6 +59,7 @@ func main() {
 		keys = append(keys, v.GetName())
 	}
 	sort.Strings(keys)
+	d := checksupport.Default()
 
 	f, err := os.Create(yamlFile)
 	if err != nil {
@@ -80,9 +102,59 @@ please [contribute](../CONTRIBUTING.md)!
 				panic(err)
 			}
 		}
-		_, err = f.WriteString("\n")
+		support, err := internal.SupportSection(d, k)
+		if err != nil {
+			panic(err)
+		}
+		_, err = f.WriteString("\n" + support + "\n")
 		if err != nil {
 			panic(err)
 		}
 	}
+}
+
+// generateReadme rewrites the status columns of the check table in the
+// README at path from the check support declarations, leaving every other
+// cell and line as it is.
+func generateReadme(path string) error {
+	in, err := os.ReadFile(path)
+	if err != nil {
+		return fmt.Errorf("reading %s: %w", path, err)
+	}
+	out, err := internal.UpdateSupportTable(in, checksupport.Default())
+	if err != nil {
+		return fmt.Errorf("%s: %w", path, err)
+	}
+	return writeIfChanged(path, in, out)
+}
+
+// generateRepos rewrites the repos: lines in the checks.yaml at path from
+// the check support declarations, leaving every other line as it is.
+func generateRepos(path string) error {
+	in, err := os.ReadFile(path)
+	if err != nil {
+		return fmt.Errorf("reading %s: %w", path, err)
+	}
+	d := checksupport.Default()
+	out, err := internal.UpdateRepos(in, func(check string) string { return internal.ReposValue(d, check) })
+	if err != nil {
+		return fmt.Errorf("%s: %w", path, err)
+	}
+	return writeIfChanged(path, in, out)
+}
+
+// writeIfChanged writes out to path, keeping its mode, when out differs
+// from in, the file's current contents.
+func writeIfChanged(path string, in, out []byte) error {
+	if bytes.Equal(in, out) {
+		return nil
+	}
+	info, err := os.Stat(path)
+	if err != nil {
+		return fmt.Errorf("stat %s: %w", path, err)
+	}
+	if err := os.WriteFile(path, out, info.Mode().Perm()); err != nil {
+		return fmt.Errorf("writing %s: %w", path, err)
+	}
+	return nil
 }

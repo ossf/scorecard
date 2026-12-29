@@ -15,11 +15,16 @@
 package gitearepo
 
 import (
+	"archive/tar"
+	"bytes"
+	"compress/gzip"
 	"context"
 	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"testing"
 
 	"github.com/ossf/scorecard/v5/clients"
@@ -32,15 +37,48 @@ func writeJSON(t *testing.T, w http.ResponseWriter, body string) {
 	}
 }
 
+// makeTestArchive returns a gzip-compressed tar with one top-level directory.
+func makeTestArchive(t *testing.T, files map[string]string) []byte {
+	t.Helper()
+	var buf bytes.Buffer
+	gz := gzip.NewWriter(&buf)
+	tw := tar.NewWriter(gz)
+	for name, body := range files {
+		if err := tw.WriteHeader(&tar.Header{
+			Name:     "repo-main/" + name,
+			Mode:     0o644,
+			Size:     int64(len(body)),
+			Typeflag: tar.TypeReg,
+		}); err != nil {
+			t.Fatalf("writing tar header for %s: %v", name, err)
+		}
+		if _, err := tw.Write([]byte(body)); err != nil {
+			t.Fatalf("writing %s: %v", name, err)
+		}
+	}
+	if err := tw.Close(); err != nil {
+		t.Fatalf("closing tar: %v", err)
+	}
+	if err := gz.Close(); err != nil {
+		t.Fatalf("closing gzip: %v", err)
+	}
+	return buf.Bytes()
+}
+
 func newTestGiteaServer(t *testing.T) *httptest.Server {
 	t.Helper()
+	archive := makeTestArchive(t, map[string]string{
+		"README.md":           "# hello",
+		"src/nested/file.txt": "nested",
+		"empty.txt":           "",
+	})
 	return httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		switch r.URL.Path {
 		case "/api/v1/repos/owner/repo":
 			writeJSON(t, w, `{"archived":false,"default_branch":"main","created_at":"2024-01-01T00:00:00Z"}`)
 		case "/api/v1/repos/owner/repo/branches/main":
-			writeJSON(t, w, `{"name":"main","protected":true}`)
+			writeJSON(t, w, `{"name":"main","protected":true,"commit":{"id":"abc123"}}`)
 		case "/api/v1/repos/owner/repo/git/trees/main":
 			writeJSON(t, w, `{"tree":[{"path":"README.md","type":"blob"},{"path":"src","type":"tree"}]}`)
 		case "/api/v1/repos/owner/repo/raw/README.md":
@@ -61,6 +99,11 @@ func newTestGiteaServer(t *testing.T) *httptest.Server {
 			writeJSON(t, w, `[{"context":"ci","status":"success","target_url":"https://example.com/ci"}]`)
 		case "/api/v1/repos/owner/repo/hooks":
 			writeJSON(t, w, `[{"id":10,"active":true}]`)
+		case "/api/v1/repos/owner/repo/archive/abc123.tar.gz":
+			w.Header().Set("Content-Type", "application/gzip")
+			if _, err := w.Write(archive); err != nil {
+				t.Fatalf("writing archive: %v", err)
+			}
 		default:
 			w.WriteHeader(http.StatusNotFound)
 		}
@@ -113,8 +156,8 @@ func TestClientBasicOperations(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ListFiles() error = %v", err)
 	}
-	if len(files) != 1 || files[0] != "README.md" {
-		t.Errorf("ListFiles() = %v, want [README.md]", files)
+	if len(files) != 3 || files[0] != "README.md" || files[1] != "empty.txt" || files[2] != "src/nested/file.txt" {
+		t.Errorf("ListFiles() = %v, want [README.md empty.txt src/nested/file.txt]", files)
 	}
 
 	rc, err := client.GetFileReader("README.md")
@@ -174,8 +217,8 @@ func TestClientMetadataAndActions(t *testing.T) {
 		t.Errorf("ListReleases() = %v, %v", releases, err)
 	}
 
-	if immutable, err := client.IsReleaseImmutable("owner", "repo", "v1.0.0"); err != nil || immutable {
-		t.Errorf("IsReleaseImmutable() = %v, %v; want false, nil", immutable, err)
+	if immutable, err := client.IsReleaseImmutable("owner", "repo", "v1.0.0"); !errors.Is(err, clients.ErrUnsupportedFeature) {
+		t.Errorf("IsReleaseImmutable() = %v, %v; want ErrUnsupportedFeature", immutable, err)
 	}
 
 	contributors, err := client.ListContributors()
@@ -198,8 +241,18 @@ func TestClientMetadataAndActions(t *testing.T) {
 		t.Errorf("ListWebhooks() = %v, %v", hooks, err)
 	}
 
-	if _, err := client.LocalPath(); !errors.Is(err, clients.ErrUnsupportedFeature) {
-		t.Errorf("LocalPath() error = %v, want ErrUnsupportedFeature", err)
+	path, err := client.LocalPath()
+	if err != nil {
+		t.Fatalf("LocalPath() error = %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(path, "README.md")); err != nil {
+		t.Errorf("LocalPath() snapshot lacks README.md: %v", err)
+	}
+	if err := client.Close(); err != nil {
+		t.Fatalf("Close() error = %v", err)
+	}
+	if _, err := os.Stat(path); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("local path after Close: Stat error = %v, want not exist", err)
 	}
 	if _, err := client.GetOrgRepoClient(context.Background()); !errors.Is(err, clients.ErrUnsupportedFeature) {
 		t.Errorf("GetOrgRepoClient() error = %v, want ErrUnsupportedFeature", err)

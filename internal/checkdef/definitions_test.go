@@ -19,6 +19,7 @@ import (
 	"testing"
 
 	"github.com/ossf/scorecard/v5/internal/checknames"
+	"github.com/ossf/scorecard/v5/internal/checksupport"
 )
 
 // TestDefinitionNames requires exactly one definition for each name in
@@ -38,5 +39,20 @@ func TestDefinitionNames(t *testing.T) {
 		if !slices.Contains(checknames.AllValidChecks, name) {
 			t.Errorf("definition %q is not in checknames.AllValidChecks", name)
 		}
+	}
+}
+
+// TestCapabilityDeclarations requires every check to declare what it needs
+// and the repository type declarations to satisfy those needs.
+func TestCapabilityDeclarations(t *testing.T) {
+	t.Parallel()
+	needs := Needs()
+	for _, d := range definitions {
+		if len(d.Needs()) == 0 {
+			t.Errorf("check %q declares no capabilities", d.name)
+		}
+	}
+	for _, err := range checksupport.Default().Validate(needs) {
+		t.Error(err)
 	}
 }

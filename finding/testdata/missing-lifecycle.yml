@@ -19,7 +19,3 @@ ecosystem:
   languages:
     - c
     - c++
-  clients:
-    - github
-    - gitlab
-    - localdir

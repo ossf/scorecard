@@ -15,7 +15,7 @@
 package gitlabrepo
 
 import (
-	"os"
+	"strings"
 	"testing"
 
 	"github.com/google/go-cmp/cmp"
@@ -85,22 +85,20 @@ func TestRepoURL_IsValid(t *testing.T) {
 			wantErr:  false,
 		},
 		{
-			name: "valid hosted gitlab project",
+			// Without GL_HOST, a host that doesn't contain "gitlab." is
+			// rejected; see TestRepoURL_IsValid_GL_HOST.
+			name: "self-hosted gitlab project without GL_HOST",
 			expected: Repo{
 				scheme:  "https",
 				host:    "salsa.debian.org",
 				owner:   "webmaster-team",
 				project: "webml",
 			},
-			inputURL:     "https://salsa.debian.org/webmaster-team/webwml",
-			wantErr:      false,
-			flagRequired: true,
+			inputURL: "https://salsa.debian.org/webmaster-team/webwml",
+			wantErr:  true,
 		},
 	}
 	for _, tt := range tests {
-		if tt.flagRequired && os.Getenv("TEST_GITLAB_EXTERNAL") == "" {
-			continue
-		}
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			r := Repo{
@@ -134,9 +132,8 @@ func TestRepoURL_IsValid(t *testing.T) {
 func TestRepoURL_MakeGitLabRepo(t *testing.T) {
 	t.Parallel()
 	tests := []struct {
-		repouri      string
-		expected     bool
-		flagRequired bool
+		repouri  string
+		expected bool
 	}{
 		{
 			repouri:  "github.com/ossf/scorecard",
@@ -155,9 +152,9 @@ func TestRepoURL_MakeGitLabRepo(t *testing.T) {
 			expected: true,
 		},
 		{
-			repouri:      "https://salsa.debian.org/webmaster-team/webml",
-			expected:     true,
-			flagRequired: true,
+			// Self-hosted without GL_HOST.
+			repouri:  "https://salsa.debian.org/webmaster-team/webml",
+			expected: false,
 		},
 		{
 			// Invalid repo
@@ -167,9 +164,6 @@ func TestRepoURL_MakeGitLabRepo(t *testing.T) {
 	}
 
 	for _, tt := range tests {
-		if tt.flagRequired && os.Getenv("TEST_GITLAB_EXTERNAL") == "" {
-			continue
-		}
 		g, err := MakeGitlabRepo(tt.repouri)
 		if (g != nil) != (err == nil) {
 			t.Errorf("got gitlabrepo: %s with err %s", g, err)
@@ -179,6 +173,26 @@ func TestRepoURL_MakeGitLabRepo(t *testing.T) {
 			t.Errorf("got %s isgitlab: %t expected %t", tt.repouri, isGitlab, tt.expected)
 		}
 	}
+}
+
+// A self-hosted instance is accepted when GL_HOST names it, and rejected
+// with an error naming GL_HOST otherwise. Neither case sends a request.
+func TestRepoURL_IsValid_GL_HOST(t *testing.T) {
+	const uri = "https://salsa.debian.org/webmaster-team/webml"
+
+	t.Run("configured", func(t *testing.T) {
+		t.Setenv("GL_HOST", "https://salsa.debian.org")
+		if _, err := MakeGitlabRepo(uri); err != nil {
+			t.Fatalf("MakeGitlabRepo(%q) error = %v", uri, err)
+		}
+	})
+	t.Run("not configured", func(t *testing.T) {
+		t.Setenv("GL_HOST", "")
+		_, err := MakeGitlabRepo(uri)
+		if err == nil || !strings.Contains(err.Error(), "GL_HOST") {
+			t.Fatalf("MakeGitlabRepo(%q) error = %v, want an error naming GL_HOST", uri, err)
+		}
+	})
 }
 
 func TestRepoURL_parse_GL_HOST(t *testing.T) {

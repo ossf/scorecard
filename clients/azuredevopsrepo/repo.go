@@ -20,6 +20,8 @@ import (
 	"net/url"
 	"strings"
 
+	"github.com/microsoft/azure-devops-go-api/azuredevops/v7/git"
+
 	"github.com/ossf/scorecard/v5/clients"
 	sce "github.com/ossf/scorecard/v5/errors"
 )
@@ -34,7 +36,31 @@ type Repo struct {
 	id            string
 	defaultBranch string
 	commitSHA     string
-	metadata      []string
+	// pinnedSHA is the commit HEAD resolved to when the client was
+	// initialized for HEAD. Files and commits are read at it; commitSHA
+	// stays HEAD so HEAD-only operations remain available.
+	pinnedSHA string
+	metadata  []string
+}
+
+// noCommits reports whether HEAD resolved to no commit when the client was
+// initialized for HEAD, as it does in a repository with no commits.
+func (r *Repo) noCommits() bool {
+	return r.commitSHA == headCommit && r.pinnedSHA == ""
+}
+
+// version is the version descriptor files and commits are read at: the
+// pinned commit when HEAD resolved, the default branch for an unpinned
+// HEAD, otherwise commitSHA.
+func (r *Repo) version() git.GitVersionDescriptor {
+	switch {
+	case r.pinnedSHA != "":
+		return git.GitVersionDescriptor{VersionType: &git.GitVersionTypeValues.Commit, Version: &r.pinnedSHA}
+	case r.commitSHA == headCommit:
+		return git.GitVersionDescriptor{VersionType: &git.GitVersionTypeValues.Branch, Version: &r.defaultBranch}
+	default:
+		return git.GitVersionDescriptor{VersionType: &git.GitVersionTypeValues.Commit, Version: &r.commitSHA}
+	}
 }
 
 const (
@@ -85,6 +111,14 @@ func (r *Repo) parse(input string) error {
 	u, err := url.Parse(withDefaultScheme(input))
 	if err != nil {
 		return sce.WithMessage(sce.ErrScorecardInternal, fmt.Sprintf("url.Parse: %v", err))
+	}
+
+	// The client never sends a password from the URL, so a scan would run
+	// without the credential the caller gave. Reject it, without repeating
+	// the input. A user name alone, as in the clone URLs Azure DevOps
+	// shows, is still accepted.
+	if _, hasPassword := u.User.Password(); hasPassword {
+		return sce.WithMessage(sce.ErrInvalidURL, "Azure DevOps repo URL must not contain a password")
 	}
 
 	if !strings.EqualFold(u.Scheme, "https") || u.Port() != "" {

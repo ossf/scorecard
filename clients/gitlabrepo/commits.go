@@ -50,10 +50,11 @@ func (handler *commitsHandler) setup() error {
 			PerPage: int64(handler.commitDepth),
 		}
 
+		ref := handler.repourl.fileRef()
 		for {
 			c, resp, err := handler.glClient.Commits.ListCommits(handler.repourl.projectID,
 				&gitlab.ListCommitsOptions{
-					RefName:     &handler.repourl.commitSHA,
+					RefName:     &ref,
 					ListOptions: opt,
 				})
 			if err != nil {

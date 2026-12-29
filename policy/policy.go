@@ -19,6 +19,7 @@ import (
 	"fmt"
 	"log"
 	"os"
+	"sort"
 	"strings"
 
 	"go.yaml.in/yaml/v3"
@@ -26,8 +27,8 @@ import (
 	"github.com/ossf/scorecard/v5/checker"
 	"github.com/ossf/scorecard/v5/checks"
 	"github.com/ossf/scorecard/v5/clients"
-	docs "github.com/ossf/scorecard/v5/docs/checks"
 	sce "github.com/ossf/scorecard/v5/errors"
+	"github.com/ossf/scorecard/v5/internal/checksupport"
 )
 
 var (
@@ -140,82 +141,160 @@ func parseFromYAML(b []byte) (*ScorecardPolicy, error) {
 	return &retPolicy, nil
 }
 
-// GetEnabled returns the list of enabled checks.
+// SkippedCheck is a selected check that does not support the repository
+// type being scanned.
+type SkippedCheck struct {
+	// Name is the registered check name.
+	Name string
+	// RepoType is the type of the scanned repository.
+	RepoType clients.RepoType
+}
+
+// GetEnabled returns the list of enabled checks. Checks that do not support
+// repoType are left out; use GetEnabledWithSkipped to learn which.
 func GetEnabled(
 	sp *ScorecardPolicy,
 	argsChecks []string,
 	requiredRequestTypes []checker.RequestType,
 	repoType clients.RepoType,
 ) (checker.CheckNameToFnMap, error) {
-	enabledChecks := checker.CheckNameToFnMap{}
+	enabledChecks, _, err := GetEnabledWithSkipped(sp, argsChecks, requiredRequestTypes, repoType)
+	return enabledChecks, err
+}
 
-	// Build a case-insensitive repo-type lookup map once, only when needed.
-	var repoTypeLookup map[string][]string
-	if repoType != "" {
-		if d, err := docs.Read(); err == nil {
-			repoTypeLookup = make(map[string][]string)
-			for _, c := range d.GetChecks() {
-				repoTypeLookup[strings.ToLower(c.GetName())] = c.GetSupportedRepoTypes()
-			}
+// GetEnabledWithSkipped returns the enabled checks and, sorted by name, the
+// selected checks that were not enabled because they do not support repoType.
+// Checks that do not support a required request type are not reported.
+//
+// A check supports repoType when its declared status there is runs or runs
+// with documented gaps; a check with no status does not. A check that is
+// experimental on repoType is enabled when SCORECARD_EXPERIMENTAL is set.
+// Without it, the check is left out of the defaults, and a check named with
+// --checks or in a policy returns a runtime error saying it is not set. An
+// empty repoType enables every check.
+func GetEnabledWithSkipped(
+	sp *ScorecardPolicy,
+	argsChecks []string,
+	requiredRequestTypes []checker.RequestType,
+	repoType clients.RepoType,
+) (checker.CheckNameToFnMap, []SkippedCheck, error) {
+	_, experimental := os.LookupEnv(experimentalEnv)
+	return getEnabledWithSkipped(sp, argsChecks, requiredRequestTypes, repoType,
+		checksupport.Default(), experimental)
+}
+
+const experimentalEnv = "SCORECARD_EXPERIMENTAL"
+
+func getEnabledWithSkipped(
+	sp *ScorecardPolicy,
+	argsChecks []string,
+	requiredRequestTypes []checker.RequestType,
+	repoType clients.RepoType,
+	decl checksupport.Declarations,
+	experimental bool,
+) (checker.CheckNameToFnMap, []SkippedCheck, error) {
+	// Checks named with --checks must support the required request types;
+	// checks from a policy file or the defaults are skipped when they don't.
+	explicit := len(argsChecks) != 0
+	var candidates []string
+	switch {
+	case explicit:
+		candidates = argsChecks
+	case sp != nil:
+		for checkName := range sp.GetPolicies() {
+			candidates = append(candidates, checkName)
+		}
+	default:
+		for checkName := range checks.GetAll() {
+			candidates = append(candidates, checkName)
 		}
 	}
 
-	switch {
-	case len(argsChecks) != 0:
-		// Populate checks to run with the `--repo` CLI argument.
-		for _, checkName := range argsChecks {
-			if !isSupportedCheck(checkName, requiredRequestTypes) {
-				return enabledChecks,
-					sce.WithMessage(sce.ErrScorecardInternal,
-						fmt.Sprintf("Unsupported RequestType %s by check: %s",
-							fmt.Sprint(requiredRequestTypes), checkName))
-			}
-			if !isSupportedRepoType(repoTypeLookup, checkName, repoType) {
+	enabledChecks := checker.CheckNameToFnMap{}
+	skipped := map[string]SkippedCheck{}
+	for _, checkName := range candidates {
+		if !isSupportedCheck(checkName, requiredRequestTypes) {
+			if !explicit {
 				continue
 			}
-			if !enableCheck(checkName, &enabledChecks) {
-				return enabledChecks,
-					sce.WithMessage(sce.ErrScorecardInternal, fmt.Sprintf("invalid check: %s", checkName))
-			}
+			return enabledChecks, nil,
+				sce.WithMessage(sce.ErrScorecardInternal,
+					fmt.Sprintf("Unsupported RequestType %s by check: %s",
+						fmt.Sprint(requiredRequestTypes), checkName))
 		}
-	case sp != nil:
-		// Populate checks to run with policy file.
-		for checkName := range sp.GetPolicies() {
-			if !isSupportedCheck(checkName, requiredRequestTypes) {
-				continue
-			}
-			if !isSupportedRepoType(repoTypeLookup, checkName, repoType) {
-				continue
-			}
-
-			if !enableCheck(checkName, &enabledChecks) {
-				return enabledChecks,
-					sce.WithMessage(sce.ErrScorecardInternal, fmt.Sprintf("invalid check: %s", checkName))
-			}
+		name, registered := registeredCheckName(checkName)
+		action := repoTypeActionFor(decl, repoType, name, registered, experimental, explicit || sp != nil)
+		switch action {
+		case skipCheck:
+			skipped[name] = SkippedCheck{Name: name, RepoType: repoType}
+			continue
+		case excludeCheck:
+			continue
+		case runCheck, gateCheck:
 		}
-	default:
-		// Enable all checks that are supported.
-		for checkName := range checks.GetAll() {
-			if !isSupportedCheck(checkName, requiredRequestTypes) {
-				continue
-			}
-			if !isSupportedRepoType(repoTypeLookup, checkName, repoType) {
-				continue
-			}
-			if !enableCheck(checkName, &enabledChecks) {
-				return enabledChecks,
-					sce.WithMessage(sce.ErrScorecardInternal, fmt.Sprintf("invalid check: %s", checkName))
-			}
+		if !enableCheck(checkName, &enabledChecks) {
+			return enabledChecks, nil,
+				sce.WithMessage(sce.ErrScorecardInternal, fmt.Sprintf("invalid check: %s", checkName))
+		}
+		if action == gateCheck {
+			check := enabledChecks[name]
+			check.Fn = experimentalOnRepoType(name, repoType)
+			enabledChecks[name] = check
 		}
 	}
 
 	// If a policy was passed as argument, ensure all checks
 	// to run have a corresponding policy.
 	if sp != nil && !checksHavePolicies(sp, enabledChecks) {
-		return enabledChecks, sce.WithMessage(sce.ErrScorecardInternal, "checks don't have policies")
+		return enabledChecks, nil, sce.WithMessage(sce.ErrScorecardInternal, "checks don't have policies")
 	}
 
-	return enabledChecks, nil
+	return enabledChecks, sortedSkipped(skipped), nil
+}
+
+// repoTypeAction is what happens to a selected check on the scanned
+// repository type.
+type repoTypeAction int
+
+const (
+	// runCheck enables the check.
+	runCheck repoTypeAction = iota
+	// skipCheck leaves the check out and reports it as skipped.
+	skipCheck
+	// excludeCheck leaves the check out without reporting it.
+	excludeCheck
+	// gateCheck enables the check with a function that returns a runtime
+	// error saying SCORECARD_EXPERIMENTAL is not set.
+	gateCheck
+)
+
+// repoTypeActionFor decides what happens to the named check on repoType.
+// Unregistered checks and an empty repoType are enabled; enabling fails
+// later for an unregistered check. byName is true when the check was named
+// with --checks or in a policy.
+func repoTypeActionFor(
+	decl checksupport.Declarations,
+	repoType clients.RepoType,
+	name string,
+	registered, experimental, byName bool,
+) repoTypeAction {
+	if !registered || repoType == "" {
+		return runCheck
+	}
+	status, declared := decl.Status(repoType, name)
+	switch {
+	case !declared:
+		return skipCheck
+	case status.Runs():
+		return runCheck
+	case status != checksupport.Experimental:
+		return skipCheck
+	case experimental:
+		return runCheck
+	case byName:
+		return gateCheck
+	}
+	return excludeCheck
 }
 
 func checksHavePolicies(sp *ScorecardPolicy, enabledChecks checker.CheckNameToFnMap) bool {
@@ -236,25 +315,18 @@ func isSupportedCheck(checkName string, requiredRequestTypes []checker.RequestTy
 	return len(unsupported) == 0
 }
 
-// isSupportedRepoType checks if a check supports the given repo type
-// using a pre-built lookup map. If the map is nil (docs unavailable or
-// repoType empty) or the check is not found, it defaults to supported.
-func isSupportedRepoType(repoTypeLookup map[string][]string, checkName string, repoType clients.RepoType) bool {
-	if repoTypeLookup == nil {
-		return true
-	}
-
-	supportedTypes, exists := repoTypeLookup[strings.ToLower(checkName)]
-	if !exists {
-		return true
-	}
-
-	for _, t := range supportedTypes {
-		if strings.EqualFold(t, string(repoType)) {
-			return true
+// experimentalOnRepoType returns a check function that reports the named
+// check as not run because it is experimental on repoType and
+// SCORECARD_EXPERIMENTAL is not set.
+func experimentalOnRepoType(name string, repoType clients.RepoType) checker.CheckFn {
+	return func(c *checker.CheckRequest) checker.CheckResult {
+		msg := fmt.Sprintf("%s is not set, not running the %s check, which is experimental on %s",
+			experimentalEnv, name, repoType)
+		if c.Dlogger != nil {
+			c.Dlogger.Warn(&checker.LogMessage{Text: msg})
 		}
+		return checker.CreateRuntimeErrorResult(name, sce.WithMessage(sce.ErrUnsupportedCheck, msg))
 	}
-	return false
 }
 
 // Enables checks by name.
@@ -268,4 +340,27 @@ func enableCheck(checkName string, enabledChecks *checker.CheckNameToFnMap) bool
 		}
 	}
 	return false
+}
+
+func sortedSkipped(skipped map[string]SkippedCheck) []SkippedCheck {
+	if len(skipped) == 0 {
+		return nil
+	}
+	ret := make([]SkippedCheck, 0, len(skipped))
+	for _, s := range skipped {
+		ret = append(ret, s)
+	}
+	sort.Slice(ret, func(i, j int) bool { return ret[i].Name < ret[j].Name })
+	return ret
+}
+
+// registeredCheckName returns the registered name matching checkName
+// case-insensitively.
+func registeredCheckName(checkName string) (string, bool) {
+	for key := range checks.GetAllWithExperimental() {
+		if strings.EqualFold(key, checkName) {
+			return key, true
+		}
+	}
+	return "", false
 }
