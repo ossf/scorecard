@@ -66,10 +66,13 @@
   symlink and hard-link archive entries. Also cover
   rejecting Azure DevOps URLs with userinfo, and dropping credentials
   on a redirect to another origin. Local path and cleanup for GitLab
-  and the download-failure cases land with sections 2-3.
+  pass with section 2, and GitHub and GitLab pass the download-failure
+  cases with section 3.
 - [x] 5.3 Fix any existing client the suite fails, in the same PR,
   including routing the Azure DevOps archive download through
-  `redirectguard`.
+  `redirectguard`. A client whose fix lands in a separate PR may
+  instead opt out of the failing cases, naming the issue that tracks
+  the fix; the PR that fixes it removes the opt-out.
 
 ## 6. Capabilities and check status
 

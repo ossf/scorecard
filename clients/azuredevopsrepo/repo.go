@@ -43,6 +43,12 @@ type Repo struct {
 	metadata  []string
 }
 
+// noCommits reports whether HEAD resolved to no commit when the client was
+// initialized for HEAD, as it does in a repository with no commits.
+func (r *Repo) noCommits() bool {
+	return r.commitSHA == headCommit && r.pinnedSHA == ""
+}
+
 // version is the version descriptor files and commits are read at: the
 // pinned commit when HEAD resolved, the default branch for an unpinned
 // HEAD, otherwise commitSHA.
