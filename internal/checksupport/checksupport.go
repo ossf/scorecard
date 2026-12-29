@@ -140,6 +140,9 @@ func (s Status) mayRun() bool {
 type Type struct {
 	// Status is each check's status on the type, by check name.
 	Status map[string]Status
+	// Gaps is the hand-written Markdown gap text, by check name, for each
+	// check whose status is runs with documented gaps, and for no other.
+	Gaps map[string]string
 	// RepoType is the repository type.
 	RepoType clients.RepoType
 	// Capabilities are what the type's client provides.
@@ -159,6 +162,7 @@ func Default() Declarations {
 			RepoType:     declarations[i].RepoType,
 			Capabilities: slices.Clone(declarations[i].Capabilities),
 			Status:       maps.Clone(declarations[i].Status),
+			Gaps:         maps.Clone(declarations[i].Gaps),
 		}
 	}
 	return d
@@ -197,8 +201,10 @@ func (d Declarations) RunsOn(check string) []clients.RepoType {
 // Validate checks the declarations against the registered checks and the
 // capabilities each needs, keyed by check name. It returns one error per
 // problem: a type with no status, or an invalid one, for a registered
-// check; a status for an unregistered check; and a check that may run on a
-// type needing a capability the type does not declare.
+// check; a status or gap text for an unregistered check; a status of runs
+// with documented gaps without gap text, or gap text with any other
+// status; and a check that may run on a type needing a capability the type
+// does not declare.
 func (d Declarations) Validate(needs map[string][]Capability) []error {
 	checks := make([]string, 0, len(needs))
 	for name := range needs {
@@ -227,7 +233,17 @@ func (d Declarations) Validate(needs map[string][]Capability) []error {
 				errs = append(errs, fmt.Errorf("%w: %s has an %s for check %s",
 					errDeclaration, t.RepoType, s, check))
 				continue
-			case !s.mayRun():
+			}
+			gap, hasGap := t.Gaps[check]
+			switch {
+			case s == RunsWithGaps && strings.TrimSpace(gap) == "":
+				errs = append(errs, fmt.Errorf("%w: %s has status %q on %s but no gap text",
+					errDeclaration, check, s, t.RepoType))
+			case s != RunsWithGaps && hasGap:
+				errs = append(errs, fmt.Errorf("%w: %s has gap text on %s but status %q",
+					errDeclaration, check, t.RepoType, s))
+			}
+			if !s.mayRun() {
 				continue
 			}
 			for _, c := range needs[check] {
@@ -238,16 +254,21 @@ func (d Declarations) Validate(needs map[string][]Capability) []error {
 			}
 		}
 
-		var unknown []string
-		for name := range t.Status {
-			if _, ok := needs[name]; !ok {
-				unknown = append(unknown, name)
-			}
-		}
-		slices.Sort(unknown)
-		for _, name := range unknown {
-			errs = append(errs, fmt.Errorf("%w: %s has a status for unregistered check %s",
-				errDeclaration, t.RepoType, name))
+		errs = append(errs, unregistered(t.RepoType, "a status", slices.Collect(maps.Keys(t.Status)), needs)...)
+		errs = append(errs, unregistered(t.RepoType, "gap text", slices.Collect(maps.Keys(t.Gaps)), needs)...)
+	}
+	return errs
+}
+
+// unregistered returns one error, in name order, for each of names that
+// needs does not register. what says what type t has for the check.
+func unregistered(t clients.RepoType, what string, names []string, needs map[string][]Capability) []error {
+	slices.Sort(names)
+	var errs []error
+	for _, name := range names {
+		if _, ok := needs[name]; !ok {
+			errs = append(errs, fmt.Errorf("%w: %s has %s for unregistered check %s",
+				errDeclaration, t, what, name))
 		}
 	}
 	return errs

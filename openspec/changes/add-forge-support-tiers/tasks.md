@@ -16,14 +16,14 @@
   and deprecation criteria, grandfathering, per-check statuses.
 - [ ] 2.2 Generate the forge table in `docs/forges.md` from the
   registry.
-- [ ] 2.3 Generate the README check table's per-type status columns;
+- [x] 2.3 Generate the README check table's per-type status columns;
   replace the hand-written GitLab column.
-- [ ] 2.4 Map the 10 "Validating" GitLab cells: enabled checks to runs
+- [x] 2.4 Map the 10 "Validating" GitLab cells: enabled checks to runs
   with documented gaps (gap text links #3067); checks that don't run
   on GitLab (Contributors, Packaging, Signed-Releases) to their
   declared status.
 - [ ] 2.5 Extend `make validate-docs` with drift checks for both
-  tables.
+  tables. README table here; forge table with 2.2.
 
 ## 3. Proposal template
 

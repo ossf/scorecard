@@ -61,8 +61,9 @@
 
 - [x] 5.1 Add a fake forge server and one table-driven suite over every
   registered remote client.
-- [ ] 5.2 Cover local path, cleanup, failure cases, pinning, path
-  traversal, and symlink and hard-link archive entries. Also cover
+- [ ] 5.2 Cover local path, cleanup, failure cases, pinning (including
+  that the first listed commit is the pinned one), path traversal, and
+  symlink and hard-link archive entries. Also cover
   rejecting Azure DevOps URLs with userinfo, and dropping credentials
   on a redirect to another origin. Local path and cleanup for GitLab
   and the download-failure cases land with sections 2-3.

@@ -15,6 +15,7 @@ package main
 
 import (
 	"errors"
+	"flag"
 	"fmt"
 	"os"
 	"slices"
@@ -22,6 +23,7 @@ import (
 
 	"github.com/ossf/scorecard/v5/checks"
 	docs "github.com/ossf/scorecard/v5/docs/checks"
+	"github.com/ossf/scorecard/v5/docs/checks/internal"
 	"github.com/ossf/scorecard/v5/internal/checkdef"
 	"github.com/ossf/scorecard/v5/internal/checksupport"
 )
@@ -29,6 +31,8 @@ import (
 var allowedRisks = map[string]bool{"Critical": true, "High": true, "Medium": true, "Low": true}
 
 func main() {
+	readme := flag.String("readme", "README.md", "the README whose check table to validate")
+	flag.Parse()
 	m, err := docs.Read()
 	if err != nil {
 		panic(fmt.Sprintf("docs.Read: %v", err))
@@ -72,7 +76,15 @@ func main() {
 	for check := range allChecks {
 		needs[check] = allNeeds[check]
 	}
-	if errs := validateSupport(m, checksupport.Default(), needs); len(errs) > 0 {
+	readmeText, err := os.ReadFile(*readme)
+	if err != nil {
+		panic(fmt.Sprintf("reading the README: %v", err))
+	}
+	errs := validateSupport(m, checksupport.Default(), needs)
+	for _, err := range internal.CheckSupportTable(readmeText, checksupport.Default()) {
+		errs = append(errs, fmt.Errorf("%s: %w", *readme, err))
+	}
+	if len(errs) > 0 {
 		for _, err := range errs {
 			fmt.Fprintln(os.Stderr, err)
 		}
