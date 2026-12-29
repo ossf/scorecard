@@ -5,7 +5,7 @@
 - [x] 0.1 Land [#5489](https://github.com/ossf/scorecard/pull/5489)
   (GitLab local path, fixes #5056), with a release note for the GitLab
   Vulnerabilities score change. #5056 is the score-change discussion.
-- [ ] 0.2 Validate this change with `openspec validate
+- [x] 0.2 Validate this change with `openspec validate
   add-forge-foundation --strict`.
 
 ## 1. Registry
