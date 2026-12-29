@@ -78,6 +78,8 @@ type tarballHandler struct {
 	tempDir     string
 	tempTarFile string
 	files       []string
+	// extracted is set once the tarball has been extracted into tempDir.
+	extracted bool
 }
 
 type gitLabLint struct {
@@ -304,6 +306,7 @@ func (handler *tarballHandler) extractTarball() error {
 			continue
 		}
 	}
+	handler.extracted = true
 	return nil
 }
 
@@ -327,6 +330,11 @@ func (handler *tarballHandler) listFiles(predicate func(string) (bool, error)) (
 func (handler *tarballHandler) getLocalPath() (string, error) {
 	if err := handler.setup(); err != nil {
 		return "", fmt.Errorf("error during tarballHandler.setup: %w", err)
+	}
+	// setup skips a tarball it could not download or extract. tempDir is
+	// then empty, and filepath.Abs would return the working directory.
+	if !handler.extracted {
+		return "", fmt.Errorf("%w: repository contents unavailable", errTarballNotFound)
 	}
 	absTempDir, err := filepath.Abs(handler.tempDir)
 	if err != nil {
@@ -353,5 +361,7 @@ func (handler *tarballHandler) cleanup() error {
 
 	// Remove old file so we don't iterate through them.
 	handler.files = nil
+	handler.tempDir = ""
+	handler.extracted = false
 	return nil
 }

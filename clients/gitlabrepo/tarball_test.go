@@ -236,3 +236,19 @@ func TestGetLocalPathSetupError(t *testing.T) {
 		t.Errorf("expected empty path on error, got %q", localPath)
 	}
 }
+
+func TestGetLocalPathTarballUnavailable(t *testing.T) {
+	t.Parallel()
+
+	// setup skipped a tarball it could not download or extract.
+	handler := tarballHandler{once: new(sync.Once)}
+	handler.once.Do(func() {})
+
+	localPath, err := handler.getLocalPath()
+	if !errors.Is(err, errTarballNotFound) {
+		t.Errorf("expected %v, got %v", errTarballNotFound, err)
+	}
+	if localPath != "" {
+		t.Errorf("expected empty path, got %q", localPath)
+	}
+}
