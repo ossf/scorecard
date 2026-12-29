@@ -22,6 +22,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -51,24 +52,56 @@ const nameKey = "name"
 // credentialHeaders are the request headers the clients send credentials in.
 var credentialHeaders = []string{"Authorization", "Private-Token", "Job-Token"}
 
+// Fault is a way an archive download breaks after a 200 response.
+type Fault int
+
+const (
+	// NoFault serves the whole archive.
+	NoFault Fault = iota
+	// NotAnArchive serves a body that is not an archive, as a proxy's
+	// error page would be.
+	NotAnArchive
+	// Truncated serves the first half of the archive as a complete
+	// response.
+	Truncated
+	// Dropped declares the whole archive's length, sends its first half,
+	// and closes the connection.
+	Dropped
+)
+
 // Server is a fake forge. It answers the requests the GitHub, GitLab, and
 // Azure DevOps clients send to initialize a repository and download its
 // archive, for one repository whose default branch can move.
 type Server struct {
 	*httptest.Server
 	// target serves redirected archive requests from another origin.
-	target   *httptest.Server
-	commits  map[string][]Entry
-	head     string
-	atOrigin []string
-	atTarget []string
-	mu       sync.Mutex
-	redirect bool
+	target  *httptest.Server
+	commits map[string][]Entry
+	head    string
+	// order is every pushed commit's SHA, oldest first.
+	order         []string
+	atOrigin      []string
+	atTarget      []string
+	archiveStatus int
+	archiveFault  Fault
+	mu            sync.Mutex
+	redirect      bool
 }
 
 // NewServer starts a fake forge whose default branch points to a commit
 // holding entries. It is closed when the test ends.
 func NewServer(tb testing.TB, entries []Entry) *Server {
+	tb.Helper()
+	s := NewEmptyServer(tb)
+	s.Push(entries)
+	return s
+}
+
+// NewEmptyServer starts a fake forge whose repository has no commits, as
+// each forge reports one: GitHub names a default branch but answers commit
+// lookups with 409, GitLab and Azure DevOps name no default branch, and
+// every archive request gets 404. It is closed when the test ends.
+func NewEmptyServer(tb testing.TB) *Server {
 	tb.Helper()
 	s := &Server{commits: map[string][]Entry{}}
 	s.Server = httptest.NewServer(s.handler(false))
@@ -76,7 +109,6 @@ func NewServer(tb testing.TB, entries []Entry) *Server {
 	// httptest servers differ by port, so the target is another origin.
 	s.target = httptest.NewServer(s.handler(true))
 	tb.Cleanup(s.target.Close)
-	s.Push(entries)
 	return s
 }
 
@@ -87,6 +119,7 @@ func (s *Server) Push(entries []Entry) string {
 	defer s.mu.Unlock()
 	sha := fmt.Sprintf("%040x", len(s.commits)+1)
 	s.commits[sha] = entries
+	s.order = append(s.order, sha)
 	s.head = sha
 	return sha
 }
@@ -111,6 +144,37 @@ func (s *Server) RedirectArchives() {
 	s.redirect = true
 }
 
+// FailArchives makes archive requests return status instead of the
+// archive.
+func (s *Server) FailArchives(status int) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.archiveStatus = status
+}
+
+// BreakArchives makes archive downloads break with f after a 200 response.
+func (s *Server) BreakArchives(f Fault) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.archiveFault = f
+}
+
+// empty reports whether the repository has no commits.
+func (s *Server) empty() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.head == ""
+}
+
+// defaultBranch returns the default branch's name, or "" when the
+// repository has no commits.
+func (s *Server) defaultBranch() string {
+	if s.empty() {
+		return ""
+	}
+	return Branch
+}
+
 // ArchiveCredentials returns, for each archive request the server and the
 // redirect target received, the credential headers it carried, joined into
 // one string. An empty string is a request without a credential.
@@ -133,6 +197,27 @@ func (s *Server) snapshot(ref string) ([]Entry, string, bool) {
 	return entries, ref, ok
 }
 
+// history returns the commits reachable from ref, newest first, as the
+// default branch's history is linear.
+func (s *Server) history(ref string) ([]string, bool) {
+	_, sha, ok := s.snapshot(ref)
+	if !ok {
+		return nil, false
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var shas []string
+	for i := len(s.order) - 1; i >= 0; i-- {
+		if s.order[i] == sha || len(shas) > 0 {
+			shas = append(shas, s.order[i])
+		}
+	}
+	return shas, true
+}
+
+// commitDate is the date every fake commit was made.
+const commitDate = "2026-01-02T03:04:05Z"
+
 func (s *Server) handler(isTarget bool) http.Handler {
 	mux := http.NewServeMux()
 
@@ -147,12 +232,39 @@ func (s *Server) handler(isTarget bool) http.Handler {
 		})
 	})
 	mux.HandleFunc("GET /repos/{owner}/{repo}/commits/{ref}", func(w http.ResponseWriter, r *http.Request) {
+		if s.empty() {
+			http.Error(w, `{"message": "Git Repository is empty."}`, http.StatusConflict)
+			return
+		}
 		_, sha, ok := s.snapshot(r.PathValue("ref"))
 		if !ok {
 			http.NotFound(w, r)
 			return
 		}
 		fmt.Fprint(w, sha)
+	})
+	// GitHub GraphQL API, with the client's endpoint set to the server.
+	// It answers the commit history query at the commit expression.
+	mux.HandleFunc("POST /graphql", func(w http.ResponseWriter, r *http.Request) {
+		var q struct {
+			Variables struct {
+				CommitExpression string `json:"commitExpression"`
+			} `json:"variables"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&q); err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+		// An expression that names no commit resolves to a null object.
+		var object any
+		if shas, ok := s.history(strings.TrimPrefix(q.Variables.CommitExpression, "heads/")); ok {
+			nodes := make([]map[string]any, len(shas))
+			for i, sha := range shas {
+				nodes[i] = map[string]any{"oid": sha, "committedDate": commitDate, "message": "commit " + sha}
+			}
+			object = map[string]any{"history": map[string]any{"nodes": nodes}}
+		}
+		writeJSON(w, map[string]any{"data": map[string]any{"repository": map[string]any{"object": object}}})
 	})
 	mux.HandleFunc("GET /repos/{owner}/{repo}/tarball/{ref...}", func(w http.ResponseWriter, r *http.Request) {
 		s.serveArchive(w, r, isTarget, r.PathValue("ref"), func(sha string, entries []Entry) ([]byte, error) {
@@ -162,13 +274,16 @@ func (s *Server) handler(isTarget bool) http.Handler {
 
 	// GitLab REST API, with client-go's base URL set to the server.
 	mux.HandleFunc("GET /api/v4/projects/{id}", func(w http.ResponseWriter, r *http.Request) {
-		writeJSON(w, map[string]any{
+		project := map[string]any{
 			"id":                      gitLabProjectID,
 			"path_with_namespace":     Owner + "/" + Repo,
-			"default_branch":          Branch,
 			"repository_access_level": "enabled",
 			"owner":                   map[string]any{"username": Owner},
-		})
+		}
+		if b := s.defaultBranch(); b != "" {
+			project["default_branch"] = b
+		}
+		writeJSON(w, project)
 	})
 	mux.HandleFunc("GET /api/v4/projects/{id}/repository/branches/{branch}", func(w http.ResponseWriter, r *http.Request) {
 		_, sha, ok := s.snapshot(r.PathValue("branch"))
@@ -177,6 +292,24 @@ func (s *Server) handler(isTarget bool) http.Handler {
 			return
 		}
 		writeJSON(w, map[string]any{nameKey: Branch, "commit": map[string]any{"id": sha}})
+	})
+	mux.HandleFunc("GET /api/v4/projects/{id}/repository/commits", func(w http.ResponseWriter, r *http.Request) {
+		shas, ok := s.history(r.URL.Query().Get("ref_name"))
+		if !ok {
+			http.NotFound(w, r)
+			return
+		}
+		commits := make([]map[string]any, len(shas))
+		for i, sha := range shas {
+			commits[i] = map[string]any{"id": sha, "committed_date": commitDate, "message": "commit " + sha}
+		}
+		writeJSON(w, commits)
+	})
+	// GitLab GraphQL API: the merge requests ListCommits pairs with commits.
+	mux.HandleFunc("POST /api/graphql", func(w http.ResponseWriter, r *http.Request) {
+		writeJSON(w, map[string]any{"data": map[string]any{
+			"project": map[string]any{"mergeRequests": map[string]any{"nodes": []any{}}},
+		}})
 	})
 	mux.HandleFunc("GET /api/v4/projects/{id}/repository/archive.tar.gz", func(w http.ResponseWriter, r *http.Request) {
 		s.serveArchive(w, r, isTarget, r.URL.Query().Get("sha"), func(sha string, entries []Entry) ([]byte, error) {
@@ -213,13 +346,16 @@ func (s *Server) handler(isTarget bool) http.Handler {
 	})
 	repository := org + "/{project}/_apis/git/repositories/{repo}"
 	mux.HandleFunc("GET "+repository, func(w http.ResponseWriter, r *http.Request) {
-		writeJSON(w, map[string]any{
-			"id":            azureRepoID,
-			nameKey:         Repo,
-			"defaultBranch": "refs/heads/" + Branch,
-			"isDisabled":    false,
-			"project":       map[string]any{"id": azureProjectID, nameKey: Project},
-		})
+		repo := map[string]any{
+			"id":         azureRepoID,
+			nameKey:      Repo,
+			"isDisabled": false,
+			"project":    map[string]any{"id": azureProjectID, nameKey: Project},
+		}
+		if b := s.defaultBranch(); b != "" {
+			repo["defaultBranch"] = "refs/heads/" + b
+		}
+		writeJSON(w, repo)
 	})
 	// GetBranch sends no project, so its route has none.
 	branchStats := org + "/_apis/git/repositories/{repo}/stats/branches"
@@ -230,6 +366,29 @@ func (s *Server) handler(isTarget bool) http.Handler {
 			return
 		}
 		writeJSON(w, map[string]any{nameKey: Branch, "commit": map[string]any{"commitId": sha}})
+	})
+	// GetCommits and GetPullRequestQuery send no project either.
+	commits := org + "/_apis/git/repositories/{repo}/commits"
+	mux.HandleFunc("GET "+commits, func(w http.ResponseWriter, r *http.Request) {
+		shas, ok := s.history(r.URL.Query().Get("searchCriteria.itemVersion.version"))
+		if !ok {
+			http.NotFound(w, r)
+			return
+		}
+		value := make([]map[string]any, len(shas))
+		for i, sha := range shas {
+			value[i] = map[string]any{
+				"commitId":  sha,
+				"comment":   "commit " + sha,
+				"committer": map[string]any{"date": commitDate, "email": "committer@example.com"},
+			}
+		}
+		writeJSON(w, map[string]any{"count": len(value), "value": value})
+	})
+	pullRequestQuery := org + "/_apis/git/repositories/{repo}/pullrequestquery"
+	mux.HandleFunc("POST "+pullRequestQuery, func(w http.ResponseWriter, r *http.Request) {
+		// One query, matching no pull request.
+		writeJSON(w, map[string]any{"results": []map[string]any{{}}})
 	})
 	mux.HandleFunc("GET "+repository+"/items", func(w http.ResponseWriter, r *http.Request) {
 		ref := r.URL.Query().Get("versionDescriptor.version")
@@ -255,6 +414,7 @@ func (s *Server) serveArchive(w http.ResponseWriter, r *http.Request, isTarget b
 	}
 	s.mu.Lock()
 	redirect := s.redirect && !isTarget
+	status, fault := s.archiveStatus, s.archiveFault
 	if isTarget {
 		s.atTarget = append(s.atTarget, strings.Join(creds, ", "))
 	} else {
@@ -267,6 +427,10 @@ func (s *Server) serveArchive(w http.ResponseWriter, r *http.Request, isTarget b
 		http.Redirect(w, r, s.target.URL+u.String(), http.StatusFound)
 		return
 	}
+	if status != 0 {
+		http.Error(w, http.StatusText(status), status)
+		return
+	}
 	entries, sha, ok := s.snapshot(ref)
 	if !ok {
 		http.NotFound(w, r)
@@ -276,6 +440,28 @@ func (s *Server) serveArchive(w http.ResponseWriter, r *http.Request, isTarget b
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
+	}
+	writeArchive(w, body, fault)
+}
+
+// writeArchive writes body, broken as f says.
+func writeArchive(w http.ResponseWriter, body []byte, f Fault) {
+	switch f {
+	case NotAnArchive:
+		body = []byte("<html><body>Service temporarily unavailable</body></html>")
+	case Truncated:
+		body = body[:len(body)/2]
+	case Dropped:
+		w.Header().Set("Content-Length", strconv.Itoa(len(body)))
+		if _, err := w.Write(body[:len(body)/2]); err != nil {
+			return
+		}
+		if fl, ok := w.(http.Flusher); ok {
+			fl.Flush()
+		}
+		// The server closes the connection without logging.
+		panic(http.ErrAbortHandler)
+	case NoFault:
 	}
 	if _, err := w.Write(body); err != nil {
 		return
@@ -297,6 +483,10 @@ var azureLocations = []map[string]any{
 		"{project}/_apis/{area}/repositories/{repositoryId}"),
 	azureLocation("d5b216de-d8d5-4d32-ae76-51df755b16d3", "git", "stats",
 		"{project}/_apis/{area}/repositories/{repositoryId}/stats/branches"),
+	azureLocation("c2570c3b-5b3f-41b8-98bf-5407bfde8d58", "git", "commits",
+		"{project}/_apis/{area}/repositories/{repositoryId}/{resource}/{commitId}"),
+	azureLocation("b3a6eebe-9cf0-49ea-b6cb-1a4c5f5007b0", "git", "pullRequestQuery",
+		"{project}/_apis/{area}/repositories/{repositoryId}/pullrequestquery"),
 }
 
 func azureLocation(id, area, resource, route string) map[string]any {

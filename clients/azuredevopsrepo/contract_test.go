@@ -21,12 +21,11 @@ import (
 	"github.com/ossf/scorecard/v5/internal/forgetest"
 )
 
+//nolint:paralleltest // the suite captures log output in one case
 func TestClientContract(t *testing.T) {
-	t.Parallel()
 	forgetest.Run(t, forgetest.Harness{
-		Forge:         "Azure DevOps",
-		LocalSnapshot: true,
-		Parallel:      true,
+		Forge:    "Azure DevOps",
+		Parallel: true,
 		NewClient: func(t *testing.T, srv *forgetest.Server) (clients.RepoClient, clients.Repo) {
 			t.Helper()
 			repo, err := MakeAzureDevOpsRepo("dev.azure.com/" + forgetest.Organization + "/" +

@@ -346,3 +346,39 @@ func TestCrossOriginArchiveRedirectDropsCredential(t *testing.T) {
 		t.Errorf("Authorization at the redirect target: got %q, want one request without a credential", got)
 	}
 }
+
+func TestArchiveNotFound(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name      string
+		commitSHA string
+		pinnedSHA string
+		status    int
+		wantErr   bool
+	}{
+		{name: "404, no commits", commitSHA: headCommit, status: http.StatusNotFound},
+		{name: "400, no commits", commitSHA: headCommit, status: http.StatusBadRequest},
+		{name: "404, HEAD pinned", commitSHA: headCommit, pinnedSHA: testPinnedSHA, status: http.StatusNotFound, wantErr: true},
+		{name: "404, commit", commitSHA: testPinnedSHA, status: http.StatusNotFound, wantErr: true},
+		{name: "500, no commits", commitSHA: headCommit, status: http.StatusInternalServerError, wantErr: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				http.Error(w, http.StatusText(tt.status), tt.status)
+			}))
+			t.Cleanup(ts.Close)
+			z := newTestZipHandler(t, ts.URL)
+			z.repourl.commitSHA, z.repourl.pinnedSHA = tt.commitSHA, tt.pinnedSHA
+
+			files, err := z.listFiles(func(string) (bool, error) { return true, nil })
+			if gotErr := err != nil; gotErr != tt.wantErr {
+				t.Fatalf("listFiles() = %q, %v; want error: %t", files, err, tt.wantErr)
+			}
+			if len(files) != 0 {
+				t.Errorf("listFiles() = %q, want no files", files)
+			}
+		})
+	}
+}

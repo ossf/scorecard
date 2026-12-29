@@ -15,19 +15,21 @@
 package githubrepo
 
 import (
+	"net/http"
 	"net/url"
 	"testing"
+
+	"github.com/shurcooL/githubv4"
 
 	"github.com/ossf/scorecard/v5/clients"
 	"github.com/ossf/scorecard/v5/internal/forgetest"
 )
 
+//nolint:paralleltest // the suite captures log output in one case
 func TestClientContract(t *testing.T) {
-	t.Parallel()
 	forgetest.Run(t, forgetest.Harness{
-		Forge:         "GitHub",
-		LocalSnapshot: true,
-		Parallel:      true,
+		Forge: "GitHub",
+		Parallel: true,
 		NewClient: func(t *testing.T, srv *forgetest.Server) (clients.RepoClient, clients.Repo) {
 			t.Helper()
 			// The token transport stands in for the default round tripper,
@@ -45,6 +47,8 @@ func TestClientContract(t *testing.T) {
 				t.Fatal(err)
 			}
 			c.repoClient.BaseURL = base
+			c.graphClient.client = githubv4.NewEnterpriseClient(srv.URL+"/graphql",
+				&http.Client{Transport: tokenTransport{}})
 			repo, err := MakeGithubRepo(forgetest.Owner + "/" + forgetest.Repo)
 			if err != nil {
 				t.Fatal(err)

@@ -106,3 +106,15 @@ func TestVersion(t *testing.T) {
 		})
 	}
 }
+
+func TestResolveHeadNoDefaultBranch(t *testing.T) {
+	t.Parallel()
+	getBranch := func(context.Context, git.GetBranchArgs) (*git.GitBranchStats, error) {
+		t.Error("GetBranch called for a repository with no default branch")
+		return nil, nil
+	}
+	got, err := resolveHead(context.Background(), getBranch, "repo-id", "")
+	if err != nil || got != "" {
+		t.Errorf(`resolveHead() = %q, %v; want "", nil`, got, err)
+	}
+}
