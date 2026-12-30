@@ -384,10 +384,11 @@ func addDefaultLocation(locs []location, policyFile string) []location {
 	}
 
 	defaultLine := checker.OffsetDefault
+	artifactURI := url.URL{Path: policyFile}
 	loc := location{
 		PhysicalLocation: physicalLocation{
 			ArtifactLocation: artifactLocation{
-				URI:       policyFile,
+				URI:       artifactURI.EscapedPath(),
 				URIBaseID: "%SRCROOT%",
 			},
 			Region: region{

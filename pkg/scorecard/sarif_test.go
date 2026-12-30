@@ -19,6 +19,7 @@ import (
 	"fmt"
 	"os"
 	"reflect"
+	"strings"
 	"testing"
 	"time"
 
@@ -986,4 +987,42 @@ func Test_createSARIFRuns(t *testing.T) {
 			}
 		})
 	}
+}
+
+func Test_addDefaultLocation(t *testing.T) {
+	t.Parallel()
+
+	t.Run("escapes spaces in default location URI", func(t *testing.T) {
+		t.Parallel()
+		locs := addDefaultLocation(nil, "no file associated with this alert")
+		if len(locs) != 1 {
+			t.Fatalf("expected 1 location, got %d", len(locs))
+		}
+		got := locs[0].PhysicalLocation.ArtifactLocation.URI
+		want := "no%20file%20associated%20with%20this%20alert"
+		if strings.Contains(got, " ") {
+			t.Errorf("URI contains unescaped space: %q", got)
+		}
+		if got != want {
+			t.Errorf("URI = %q, want %q", got, want)
+		}
+		if gotBase := locs[0].PhysicalLocation.ArtifactLocation.URIBaseID; gotBase != "%SRCROOT%" {
+			t.Errorf("URIBaseID = %q, want %%SRCROOT%%", gotBase)
+		}
+	})
+
+	t.Run("preserves existing locations", func(t *testing.T) {
+		t.Parallel()
+		existing := []location{
+			{
+				PhysicalLocation: physicalLocation{
+					ArtifactLocation: artifactLocation{URI: "src/file1.go", URIBaseID: "%SRCROOT%"},
+				},
+			},
+		}
+		got := addDefaultLocation(existing, "no file associated with this alert")
+		if !reflect.DeepEqual(got, existing) {
+			t.Errorf("addDefaultLocation() = %v, want %v", got, existing)
+		}
+	})
 }
