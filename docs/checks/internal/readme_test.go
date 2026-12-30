@@ -299,11 +299,11 @@ func TestRepositoryReadme(t *testing.T) {
 		t.Errorf("UpdateSupportTable changed README.md (-want +got):\n%s", diff)
 	}
 
-	const license = "| runs | [runs with documented gaps](docs/checks.md#license-gaps-on-gitlab) | runs | runs |"
+	const license = "| runs | [runs with documented gaps](docs/checks.md#license-gaps-on-gitlab) | [runs with documented gaps](docs/checks.md#license-gaps-on-gitea) | runs | runs |"
 	if !strings.Contains(string(in), license) {
 		t.Fatalf("README.md has no License status cells %q", license)
 	}
-	edited := strings.Replace(string(in), license, "| runs | Validating | runs | runs |", 1)
+	edited := strings.Replace(string(in), license, "| runs | Validating | [runs with documented gaps](docs/checks.md#license-gaps-on-gitea) | runs | runs |", 1)
 	want := []string{
 		`README check table is out of date; run make generate-docs: License on GitLab is "Validating", ` +
 			`want "[runs with documented gaps](docs/checks.md#license-gaps-on-gitlab)"`,

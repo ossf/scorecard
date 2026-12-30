@@ -29,9 +29,9 @@ func TestReposValue(t *testing.T) {
 		check string
 		want  string
 	}{
-		{check: "SBOM", want: "GitHub, GitLab"},
+		{check: "SBOM", want: "GitHub, GitLab, Gitea"},
 		{check: "SAST", want: "GitHub, Azure DevOps, local"},
-		{check: "License", want: "GitHub, GitLab, Azure DevOps, local"},
+		{check: "License", want: "GitHub, GitLab, Gitea, Azure DevOps, local"},
 		{check: "Webhooks", want: "GitHub"},
 		{check: "Not-A-Check", want: ""},
 	}

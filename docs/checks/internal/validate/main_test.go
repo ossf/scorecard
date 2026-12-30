@@ -87,7 +87,7 @@ func TestValidateSupport(t *testing.T) {
 		},
 		{
 			name: "repos lists a type where the check does not run",
-			doc:  fakeDoc{"SBOM": "GitHub, Gitlab", "Webhooks": "GitHub", "SAST": "GitHub, Azure DevOps, local"},
+			doc:  fakeDoc{"SBOM": "GitHub, Gitlab, Gitea", "Webhooks": "GitHub", "SAST": "GitHub, Azure DevOps, local"},
 			decl: checksupport.Default(),
 			want: []string{
 				"checks.yaml repos: line is out of date; run make generate-docs: SBOM runs on GitLab, " +
@@ -107,7 +107,7 @@ func TestValidateSupport(t *testing.T) {
 		},
 		{
 			name: "check runs on a type without a capability it needs",
-			doc:  fakeDoc{"Signed-Releases": "GitHub, Azure DevOps"},
+			doc:  fakeDoc{"Signed-Releases": "GitHub, Gitea, Azure DevOps"},
 			decl: badADO,
 			want: []string{
 				"invalid check support declaration: Signed-Releases has status \"runs\" on Azure DevOps but needs " +
