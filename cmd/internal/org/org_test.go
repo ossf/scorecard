@@ -117,6 +117,20 @@ func TestListOrgRepos_Host(t *testing.T) {
 	}
 }
 
+func TestListOrgRepos_InvalidGHHost(t *testing.T) {
+	t.Setenv("GH_HOST", "ghe example.com")
+
+	rt := httpTransportFunc(func(req *http.Request) (*http.Response, error) {
+		t.Errorf("unexpected request to %s", req.URL)
+		return nil, http.ErrNotSupported
+	})
+
+	_, err := ListOrgRepos(t.Context(), "acme", rt)
+	if err == nil || !strings.Contains(err.Error(), "GH_HOST") {
+		t.Fatalf("ListOrgRepos: got %v, want an error naming GH_HOST", err)
+	}
+}
+
 // roundTripperToServer returns an http.RoundTripper that rewrites requests
 // to the given serverURL, keeping the path and query intact.
 func roundTripperToServer(serverURL string) http.RoundTripper {
