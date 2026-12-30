@@ -270,12 +270,68 @@ func TestHandlerSymlinks(t *testing.T) {
 		t.Errorf("GetFile(in-repo.txt) = %q, want %q", got, "hello world!")
 	}
 
-	// Escaping links aren't listed, and reading one by name is still refused.
+	// Escaping links aren't listed and are removed from the checkout, so
+	// reading one by name still fails.
 	for _, name := range []string{"escape-absolute.txt", "escape-relative.txt"} {
 		_, err := h.GetFile(name)
-		if err == nil || !strings.Contains(err.Error(), errEscapes) {
-			t.Errorf("GetFile(%s): got %v, want error containing %q", name, err, errEscapes)
+		if !errors.Is(err, os.ErrNotExist) {
+			t.Errorf("GetFile(%s): got %v, want an error wrapping %v", name, err, os.ErrNotExist)
 		}
+	}
+}
+
+// The local path is handed to tools that follow symlinks on their own, such
+// as OSV-Scanner, so it must hold no link that leads outside the checkout.
+func TestHandlerLocalPathSymlinks(t *testing.T) {
+	t.Parallel()
+
+	outside := filepath.Join(t.TempDir(), "outside.toml")
+	if err := os.WriteFile(outside, []byte("outside"), 0o600); err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	// A run of "../" longer than any temp path reaches the filesystem root.
+	relOutside := strings.Repeat("../", 64) + strings.TrimPrefix(filepath.ToSlash(outside), "/")
+
+	dir := setupGitRepoWithSymlinks(t, map[string]string{
+		"in-repo.txt":          "example.txt",
+		"escape-absolute.toml": outside,
+		"escape-relative.toml": relOutside,
+		"dangling.txt":         "missing.txt",
+		"dir-link":             "sub",
+	})
+
+	var h Handler
+	h.Init(t.Context(), dir, "HEAD")
+	t.Cleanup(func() {
+		if err := h.Cleanup(); err != nil {
+			t.Errorf("Cleanup: %v", err)
+		}
+	})
+
+	localPath, err := h.GetLocalPath()
+	if err != nil {
+		t.Fatalf("GetLocalPath: unexpected error: %v", err)
+	}
+
+	for _, name := range []string{"escape-absolute.toml", "escape-relative.toml", "dangling.txt"} {
+		if _, err := os.Lstat(filepath.Join(localPath, name)); !errors.Is(err, os.ErrNotExist) {
+			t.Errorf("Lstat(%s): got %v, want the link removed from the local path", name, err)
+		}
+	}
+	// Links that resolve inside the checkout stay.
+	for _, name := range []string{"in-repo.txt", "dir-link"} {
+		if _, err := os.Lstat(filepath.Join(localPath, name)); err != nil {
+			t.Errorf("Lstat(%s): unexpected error: %v", name, err)
+		}
+	}
+
+	files, err := h.ListFiles(allFiles)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	want := []string{"example.txt", "in-repo.txt", "sub/nested.txt"}
+	if d := cmp.Diff(want, files, cmpopts.SortSlices(func(a, b string) bool { return a < b })); d != "" {
+		t.Errorf("ListFiles: -want,+got: %s", d)
 	}
 }
 
