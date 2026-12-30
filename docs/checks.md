@@ -57,8 +57,13 @@ Allowed by Scorecard:
 **Repository type support**
 - GitHub: runs
 - GitLab: runs
+- Gitea: [runs with documented gaps](#binary-artifacts-gaps-on-gitea)
 - Azure DevOps: runs
 - local: runs
+
+### Binary-Artifacts gaps on Gitea
+
+This check runs on Gitea/Forgejo, but its results on Gitea/Forgejo have not been validated yet.
 
 ## Branch-Protection 
 
@@ -153,8 +158,13 @@ Azure DevOps Integration Status:
 **Repository type support**
 - GitHub: runs
 - GitLab: runs
+- Gitea: [runs with documented gaps](#branch-protection-gaps-on-gitea)
 - Azure DevOps: runs
 - local: not applicable
+
+### Branch-Protection gaps on Gitea
+
+This check runs on Gitea/Forgejo, but its results on Gitea/Forgejo have not been validated yet.
 
 ## CI-Tests 
 
@@ -189,6 +199,7 @@ If a project's system was not detected and you think it should be, please
 **Repository type support**
 - GitHub: runs
 - GitLab: runs
+- Gitea: not supported
 - Azure DevOps: runs
 - local: not applicable
 
@@ -219,12 +230,17 @@ However, note that in those overlapping cases, Scorecard can only report what it
 **Repository type support**
 - GitHub: runs
 - GitLab: [runs with documented gaps](#cii-best-practices-gaps-on-gitlab)
+- Gitea: [runs with documented gaps](#cii-best-practices-gaps-on-gitea)
 - Azure DevOps: runs
 - local: not applicable
 
 ### CII-Best-Practices gaps on GitLab
 
 This check runs on GitLab, but its results on GitLab have not been validated yet. See [#3067](https://github.com/ossf/scorecard/issues/3067).
+
+### CII-Best-Practices gaps on Gitea
+
+This check runs on Gitea/Forgejo, but its results on Gitea/Forgejo have not been validated yet.
 
 ## Code-Review 
 
@@ -287,6 +303,7 @@ puppet](https://en.wikipedia.org/wiki/Sock_puppet_account)" account).
 **Repository type support**
 - GitHub: runs
 - GitLab: runs
+- Gitea: not supported
 - Azure DevOps: runs
 - local: not applicable
 
@@ -318,6 +335,7 @@ participants.
 **Repository type support**
 - GitHub: runs
 - GitLab: not supported
+- Gitea: not supported
 - Azure DevOps: runs
 - local: not applicable
 
@@ -356,6 +374,7 @@ The highest score is awarded when all workflows avoid the dangerous code pattern
 **Repository type support**
 - GitHub: runs
 - GitLab: not applicable
+- Gitea: not applicable
 - Azure DevOps: not applicable
 - local: runs
 
@@ -389,8 +408,13 @@ low score is therefore not a definitive indication that the project is at risk.
 **Repository type support**
 - GitHub: runs
 - GitLab: runs
+- Gitea: [runs with documented gaps](#dependency-update-tool-gaps-on-gitea)
 - Azure DevOps: runs
 - local: runs
+
+### Dependency-Update-Tool gaps on Gitea
+
+This check runs on Gitea/Forgejo, but its results on Gitea/Forgejo have not been validated yet.
 
 ## Fuzzing 
 
@@ -424,12 +448,17 @@ is therefore not a definitive indication that the project is at risk.
 **Repository type support**
 - GitHub: runs
 - GitLab: [runs with documented gaps](#fuzzing-gaps-on-gitlab)
+- Gitea: [runs with documented gaps](#fuzzing-gaps-on-gitea)
 - Azure DevOps: runs
 - local: runs
 
 ### Fuzzing gaps on GitLab
 
 This check runs on GitLab, but its results on GitLab have not been validated yet. See [#3067](https://github.com/ossf/scorecard/issues/3067).
+
+### Fuzzing gaps on Gitea
+
+This check runs on Gitea/Forgejo, but its results on Gitea/Forgejo have not been validated yet.
 
 ## License 
 
@@ -471,12 +500,17 @@ License Requirements:
 **Repository type support**
 - GitHub: runs
 - GitLab: [runs with documented gaps](#license-gaps-on-gitlab)
+- Gitea: [runs with documented gaps](#license-gaps-on-gitea)
 - Azure DevOps: runs
 - local: runs
 
 ### License gaps on GitLab
 
 This check runs on GitLab, but its results on GitLab have not been validated yet. See [#3067](https://github.com/ossf/scorecard/issues/3067).
+
+### License gaps on Gitea
+
+This check runs on Gitea/Forgejo, but its results on Gitea/Forgejo have not been validated yet.
 
 ## Maintained 
 
@@ -509,12 +543,17 @@ are as expected.
 **Repository type support**
 - GitHub: runs
 - GitLab: [runs with documented gaps](#maintained-gaps-on-gitlab)
+- Gitea: [runs with documented gaps](#maintained-gaps-on-gitea)
 - Azure DevOps: not supported
 - local: not applicable
 
 ### Maintained gaps on GitLab
 
 This check runs on GitLab, but its results on GitLab have not been validated yet. See [#3067](https://github.com/ossf/scorecard/issues/3067).
+
+### Maintained gaps on Gitea
+
+This check runs on Gitea/Forgejo, but its results on Gitea/Forgejo have not been validated yet.
 
 ## Packaging 
 
@@ -562,6 +601,7 @@ issue](https://github.com/ossf/scorecard/issues/new/choose).
 **Repository type support**
 - GitHub: runs
 - GitLab: not supported
+- Gitea: not supported
 - Azure DevOps: not supported
 - local: runs
 
@@ -619,12 +659,17 @@ dependencies using the [GitHub dependency graph](https://docs.github.com/en/code
 **Repository type support**
 - GitHub: runs
 - GitLab: [runs with documented gaps](#pinned-dependencies-gaps-on-gitlab)
+- Gitea: [runs with documented gaps](#pinned-dependencies-gaps-on-gitea)
 - Azure DevOps: runs
 - local: runs
 
 ### Pinned-Dependencies gaps on GitLab
 
 This check runs on GitLab, but its results on GitLab have not been validated yet. See [#3067](https://github.com/ossf/scorecard/issues/3067).
+
+### Pinned-Dependencies gaps on Gitea
+
+This check runs on Gitea/Forgejo, but its results on Gitea/Forgejo have not been validated yet.
 
 ## SAST 
 
@@ -656,6 +701,7 @@ is therefore not a definitive indication that the project is at risk.
 **Repository type support**
 - GitHub: runs
 - GitLab: not supported
+- Gitea: not supported
 - Azure DevOps: runs
 - local: runs
 
@@ -694,8 +740,13 @@ An SBOM is published as a release artifact (5/10 points):
 **Repository type support**
 - GitHub: runs
 - GitLab: runs
+- Gitea: [runs with documented gaps](#sbom-gaps-on-gitea)
 - Azure DevOps: not supported
 - local: not supported
+
+### SBOM gaps on Gitea
+
+This check runs on Gitea/Forgejo, but its results on Gitea/Forgejo have not been validated yet.
 
 ## Security-Policy 
 
@@ -740,12 +791,17 @@ Security Policy Specific Text (1/10 points):
 **Repository type support**
 - GitHub: runs
 - GitLab: [runs with documented gaps](#security-policy-gaps-on-gitlab)
+- Gitea: [runs with documented gaps](#security-policy-gaps-on-gitea)
 - Azure DevOps: runs
 - local: runs
 
 ### Security-Policy gaps on GitLab
 
 This check runs on GitLab, but its results on GitLab have not been validated yet. See [#3067](https://github.com/ossf/scorecard/issues/3067).
+
+### Security-Policy gaps on Gitea
+
+This check runs on Gitea/Forgejo, but its results on Gitea/Forgejo have not been validated yet.
 
 ## Signed-Releases 
 
@@ -781,8 +837,13 @@ Note: The check does not verify the signatures.
 **Repository type support**
 - GitHub: runs
 - GitLab: not supported
+- Gitea: [runs with documented gaps](#signed-releases-gaps-on-gitea)
 - Azure DevOps: not supported
 - local: not applicable
+
+### Signed-Releases gaps on Gitea
+
+This check runs on Gitea/Forgejo, but its results on Gitea/Forgejo have not been validated yet.
 
 ## Token-Permissions 
 
@@ -831,6 +892,7 @@ enabled, as there is no API available.
 **Repository type support**
 - GitHub: runs
 - GitLab: not applicable
+- Gitea: not applicable
 - Azure DevOps: not applicable
 - local: runs
 
@@ -852,12 +914,17 @@ possible.
 **Repository type support**
 - GitHub: runs
 - GitLab: [runs with documented gaps](#vulnerabilities-gaps-on-gitlab)
+- Gitea: [runs with documented gaps](#vulnerabilities-gaps-on-gitea)
 - Azure DevOps: runs
 - local: runs
 
 ### Vulnerabilities gaps on GitLab
 
 This check runs on GitLab, but its results on GitLab have not been validated yet. See [#3067](https://github.com/ossf/scorecard/issues/3067).
+
+### Vulnerabilities gaps on Gitea
+
+This check runs on Gitea/Forgejo, but its results on Gitea/Forgejo have not been validated yet.
 
 ## Webhooks 
 
@@ -874,6 +941,7 @@ This check determines whether the webhook defined in the repository has a token 
 **Repository type support**
 - GitHub: runs
 - GitLab: not supported
+- Gitea: not supported
 - Azure DevOps: not supported
 - local: not applicable
 

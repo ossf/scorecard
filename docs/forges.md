@@ -14,6 +14,7 @@ issue, so anyone can see why a forge has the status it does.
 | GitHub | supported | `github.com`, `GH_HOST` |
 | Azure DevOps | experimental | `dev.azure.com`, `*.visualstudio.com` |
 | GitLab | supported | `gitlab.com`, `GL_HOST`, hosts containing `gitlab.` |
+| Gitea | experimental | `codeberg.org`, `GITEA_HOST`, `FORGEJO_HOST` |
 
 <!-- end: forge table -->
 

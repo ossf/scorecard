@@ -24,6 +24,7 @@ import (
 
 	"github.com/ossf/scorecard/v5/clients"
 	"github.com/ossf/scorecard/v5/clients/azuredevopsrepo"
+	"github.com/ossf/scorecard/v5/clients/gitearepo"
 	"github.com/ossf/scorecard/v5/clients/githubrepo"
 	"github.com/ossf/scorecard/v5/clients/gitlabrepo"
 	"github.com/ossf/scorecard/v5/clients/localdir"
@@ -307,16 +308,63 @@ func checkResolve(t *testing.T, uri string, wantType clients.RepoType, wantErr e
 func TestForType(t *testing.T) {
 	t.Parallel()
 	for _, typ := range []clients.RepoType{
-		clients.RepoTypeGitHub, clients.RepoTypeGitLab, clients.RepoTypeAzureDevOps,
+		clients.RepoTypeGitHub, clients.RepoTypeGitLab, clients.RepoTypeAzureDevOps, clients.RepoTypeGitea,
 	} {
 		e, err := ForType(typ)
 		if err != nil || e.Type != typ || e.NewClient == nil {
 			t.Errorf("ForType(%q) = %+v, %v", typ, e, err)
 		}
 	}
-	if _, err := ForType("Gitea"); !errors.Is(err, errUnknownType) {
-		t.Errorf("ForType(Gitea) error = %v, want %v", err, errUnknownType)
-	}
+}
+
+//nolint:paralleltest // reads and sets environment variables
+func TestResolveGitea(t *testing.T) {
+	// Resolve reads the environment once per call, so this test is not parallel.
+	t.Setenv("SCORECARD_EXPERIMENTAL", "1")
+	t.Setenv("GITEA_HOST", "")
+	t.Setenv("FORGEJO_HOST", "")
+	t.Setenv("CODEBERG_AUTH_TOKEN", "")
+
+	t.Run("codeberg is experimental", func(t *testing.T) {
+		repo, err := Resolve("https://codeberg.org/owner/repo")
+		if err != nil {
+			t.Fatalf("Resolve() error = %v", err)
+		}
+		if _, ok := repo.(*gitearepo.Repo); !ok {
+			t.Errorf("Resolve() = %T, want *gitearepo.Repo", repo)
+		}
+	})
+
+	t.Run("codeberg needs the experimental variable", func(t *testing.T) {
+		t.Setenv("SCORECARD_EXPERIMENTAL", "1")
+		os.Unsetenv("SCORECARD_EXPERIMENTAL")
+		_, err := Resolve("https://codeberg.org/owner/repo")
+		if !errors.Is(err, errExperimental) {
+			t.Errorf("Resolve() error = %v, want %v", err, errExperimental)
+		}
+	})
+
+	t.Run("configured host", func(t *testing.T) {
+		t.Setenv("SCORECARD_EXPERIMENTAL", "1")
+		t.Setenv("GITEA_HOST", "https://gitea.example.com/")
+		repo, err := Resolve("https://gitea.example.com/owner/repo")
+		if err != nil {
+			t.Fatalf("Resolve() error = %v", err)
+		}
+		if _, ok := repo.(*gitearepo.Repo); !ok {
+			t.Errorf("Resolve() = %T, want *gitearepo.Repo", repo)
+		}
+	})
+
+	t.Run("a token does not claim a host", func(t *testing.T) {
+		t.Setenv("SCORECARD_EXPERIMENTAL", "1")
+		t.Setenv("GITEA_HOST", "")
+		t.Setenv("CODEBERG_AUTH_TOKEN", "token")
+		_, err := Resolve("https://gitea.example.com/owner/repo")
+		if !errors.Is(err, errNoForge) {
+			t.Errorf("Resolve() error = %v, want %v", err, errNoForge)
+		}
+	})
 }
 
 func TestForClient(t *testing.T) {
@@ -330,6 +378,7 @@ func TestForClient(t *testing.T) {
 		{name: "GitHub", client: &githubrepo.Client{}, wantForge: "GitHub", packaging: GitHubPackaging},
 		{name: "GitLab", client: &gitlabrepo.Client{}, wantForge: "GitLab", packaging: GitLabPackaging},
 		{name: "Azure DevOps", client: &azuredevopsrepo.Client{}, wantForge: "Azure DevOps", packaging: NoPackaging},
+		{name: "Gitea", client: &gitearepo.Client{}, wantForge: "Gitea", packaging: NoPackaging},
 		{name: "local directory", client: &localdir.Client{}},
 		{name: "nil", client: nil},
 	}
@@ -437,6 +486,7 @@ func TestRegistryTiers(t *testing.T) {
 		clients.RepoTypeGitHub:      TierSupported,
 		clients.RepoTypeGitLab:      TierSupported,
 		clients.RepoTypeAzureDevOps: TierExperimental,
+		clients.RepoTypeGitea:       TierExperimental,
 	}
 	for _, e := range Entries() {
 		if got, ok := want[e.Type]; !ok || e.Tier != got {

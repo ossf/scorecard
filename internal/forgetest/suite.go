@@ -49,7 +49,7 @@ const (
 // RemoteForges names every forge in the internal/forge registry. Each one
 // runs Run from its client package; a test in internal/forge fails when the
 // registry and this list differ.
-var RemoteForges = []string{"GitHub", "Azure DevOps", "GitLab"}
+var RemoteForges = []string{"GitHub", "Azure DevOps", "Gitea", "GitLab"}
 
 // Gap names a group of contract cases a client may opt out of while the
 // fix for them is in flight elsewhere.

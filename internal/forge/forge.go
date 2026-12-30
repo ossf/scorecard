@@ -27,6 +27,7 @@ import (
 
 	"github.com/ossf/scorecard/v5/clients"
 	"github.com/ossf/scorecard/v5/clients/azuredevopsrepo"
+	"github.com/ossf/scorecard/v5/clients/gitearepo"
 	"github.com/ossf/scorecard/v5/clients/githubrepo"
 	"github.com/ossf/scorecard/v5/clients/gitlabrepo"
 	"github.com/ossf/scorecard/v5/log"
@@ -190,6 +191,24 @@ var registry = []Entry{
 		},
 		Packaging: GitLabPackaging,
 	},
+	{
+		Name:  "Gitea",
+		Type:  clients.RepoTypeGitea,
+		Tier:  TierExperimental,
+		Hosts: []string{"`codeberg.org`", "`GITEA_HOST`", "`FORGEJO_HOST`"},
+		Match: matchGitea,
+		Parse: gitearepo.MakeGiteaRepo,
+		NewClient: func(ctx context.Context, repo clients.Repo, _ ClientOptions) (clients.RepoClient, error) {
+			if r, ok := repo.(*gitearepo.Repo); ok {
+				return gitearepo.CreateGiteaClient(ctx, r.Origin())
+			}
+			return gitearepo.CreateGiteaClient(ctx, repo.Host())
+		},
+		OwnsClient: func(c clients.RepoClient) bool {
+			_, ok := c.(*gitearepo.Client)
+			return ok
+		},
+	},
 }
 
 // Entries returns the registered forges in resolution order.
@@ -339,4 +358,32 @@ func matchGitLab(_, host string) Match {
 		return Heuristic
 	}
 	return NoMatch
+}
+
+// matchGitea matches Codeberg directly and a Gitea or Forgejo instance named
+// by GITEA_HOST or FORGEJO_HOST. The host must be named explicitly; a token
+// environment variable alone never claims a host.
+func matchGitea(_, host string) Match {
+	if host == "" {
+		return NoMatch
+	}
+	if strings.EqualFold(host, gitearepo.CodebergHost) {
+		return BuiltIn
+	}
+	for _, envKey := range []string{"GITEA_HOST", "FORGEJO_HOST"} {
+		configured := normalizeHost(os.Getenv(envKey))
+		if configured != "" && strings.EqualFold(host, configured) {
+			return Configured
+		}
+	}
+	return NoMatch
+}
+
+// normalizeHost strips a scheme and trailing slash from a configured host.
+func normalizeHost(host string) string {
+	host = strings.TrimSpace(host)
+	if _, after, ok := strings.Cut(host, "://"); ok {
+		host = after
+	}
+	return strings.TrimRight(host, "/")
 }

@@ -217,29 +217,30 @@ func TestRunsOn(t *testing.T) {
 	const (
 		gh    = clients.RepoTypeGitHub
 		gl    = clients.RepoTypeGitLab
+		gt    = clients.RepoTypeGitea
 		ado   = clients.RepoTypeAzureDevOps
 		local = clients.RepoTypeLocal
 	)
 	want := map[string][]clients.RepoType{
-		checknames.BinaryArtifacts:      {gh, gl, ado, local},
-		checknames.BranchProtection:     {gh, gl, ado},
-		checknames.CIIBestPractices:     {gh, gl, ado},
+		checknames.BinaryArtifacts:      {gh, gl, gt, ado, local},
+		checknames.BranchProtection:     {gh, gl, gt, ado},
+		checknames.CIIBestPractices:     {gh, gl, gt, ado},
 		checknames.CITests:              {gh, gl, ado},
 		checknames.CodeReview:           {gh, gl, ado},
 		checknames.Contributors:         {gh, ado},
 		checknames.DangerousWorkflow:    {gh, local},
-		checknames.DependencyUpdateTool: {gh, gl, ado, local},
-		checknames.Fuzzing:              {gh, gl, ado, local},
-		checknames.License:              {gh, gl, ado, local},
-		checknames.Maintained:           {gh, gl},
+		checknames.DependencyUpdateTool: {gh, gl, gt, ado, local},
+		checknames.Fuzzing:              {gh, gl, gt, ado, local},
+		checknames.License:              {gh, gl, gt, ado, local},
+		checknames.Maintained:           {gh, gl, gt},
 		checknames.Packaging:            {gh, local},
-		checknames.PinnedDependencies:   {gh, gl, ado, local},
+		checknames.PinnedDependencies:   {gh, gl, gt, ado, local},
 		checknames.SAST:                 {gh, ado, local},
-		checknames.SBOM:                 {gh, gl},
-		checknames.SecurityPolicy:       {gh, gl, ado, local},
-		checknames.SignedReleases:       {gh},
+		checknames.SBOM:                 {gh, gl, gt},
+		checknames.SecurityPolicy:       {gh, gl, gt, ado, local},
+		checknames.SignedReleases:       {gh, gt},
 		checknames.TokenPermissions:     {gh, local},
-		checknames.Vulnerabilities:      {gh, gl, ado, local},
+		checknames.Vulnerabilities:      {gh, gl, gt, ado, local},
 		checknames.Webhooks:             {gh},
 	}
 	d := Default()

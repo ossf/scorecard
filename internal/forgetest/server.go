@@ -333,6 +333,54 @@ func (s *Server) handler(isTarget bool) http.Handler {
 		writeJSON(w, map[string]any{"valid": true, "merged_yaml": merged, "errors": []string{}, "warnings": []string{}})
 	})
 
+	// Gitea/Forgejo REST API, with the client's base URL set to the server.
+	mux.HandleFunc("GET /api/v1/repos/{owner}/{repo}", func(w http.ResponseWriter, r *http.Request) {
+		writeJSON(w, map[string]any{
+			"id":             1,
+			nameKey:          r.PathValue("repo"),
+			"default_branch": Branch,
+			"archived":       false,
+			"created_at":     commitDate,
+		})
+	})
+	mux.HandleFunc("GET /api/v1/repos/{owner}/{repo}/branches/{branch}", func(w http.ResponseWriter, r *http.Request) {
+		_, sha, ok := s.snapshot(r.PathValue("branch"))
+		if !ok {
+			http.NotFound(w, r)
+			return
+		}
+		writeJSON(w, map[string]any{
+			"name":      r.PathValue("branch"),
+			"protected": false,
+			"commit":    map[string]any{"id": sha},
+		})
+	})
+	mux.HandleFunc("GET /api/v1/repos/{owner}/{repo}/archive/{ref...}", func(w http.ResponseWriter, r *http.Request) {
+		ref := strings.TrimSuffix(r.PathValue("ref"), ".tar.gz")
+		s.serveArchive(w, r, isTarget, ref, func(sha string, entries []Entry) ([]byte, error) {
+			return tarGz(Repo+"-"+sha[:7], entries)
+		})
+	})
+	mux.HandleFunc("GET /api/v1/repos/{owner}/{repo}/commits", func(w http.ResponseWriter, r *http.Request) {
+		shas, ok := s.history(r.URL.Query().Get("sha"))
+		if !ok {
+			http.NotFound(w, r)
+			return
+		}
+		commits := make([]any, 0, len(shas))
+		for _, sha := range shas {
+			commits = append(commits, map[string]any{
+				"sha": sha,
+				"commit": map[string]any{
+					"message":   "commit " + sha,
+					"committer": map[string]any{"date": commitDate, "name": "test"},
+				},
+				"author": map[string]any{"login": "testuser", "id": 1},
+			})
+		}
+		writeJSON(w, commits)
+	})
+
 	// Azure DevOps REST API, with the SDK connection set to the server's
 	// organization URL. The SDK discovers routes from the OPTIONS listing.
 	org := "/" + Organization

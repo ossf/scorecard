@@ -474,10 +474,10 @@ func TestRun_UnregisteredRepoTypeWithoutClient(t *testing.T) {
 	ctrl := gomock.NewController(t)
 	repo := mockrepo.NewMockRepo(ctrl)
 	repo.EXPECT().URI().Return("code.example.org/owner/repo").AnyTimes()
-	repo.EXPECT().Type().Return(clients.RepoType("Gitea")).AnyTimes()
+	repo.EXPECT().Type().Return(clients.RepoType("UnknownForge")).AnyTimes()
 
 	_, err := Run(t.Context(), repo)
-	if err == nil || !strings.Contains(err.Error(), "Gitea") {
+	if err == nil || !strings.Contains(err.Error(), "UnknownForge") {
 		t.Fatalf("Run() error = %v, want an error naming the repository type", err)
 	}
 }

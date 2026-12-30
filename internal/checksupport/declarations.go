@@ -25,6 +25,9 @@ const gitLabNotValidated = "This check runs on GitLab, but its results on GitLab
 	"have not been validated yet. See " +
 	"[#3067](https://github.com/ossf/scorecard/issues/3067)."
 
+const giteaNotValidated = "This check runs on Gitea/Forgejo, but its results on Gitea/Forgejo " +
+	"have not been validated yet."
+
 // declarations lists the repository types in the order checks.yaml names
 // them. A check that doesn't run on a type is not applicable when the
 // platform lacks what the check examines, and not supported otherwise.
@@ -101,6 +104,54 @@ var declarations = Declarations{
 			checknames.PinnedDependencies: gitLabNotValidated,
 			checknames.SecurityPolicy:     gitLabNotValidated,
 			checknames.Vulnerabilities:    gitLabNotValidated,
+		},
+	},
+	{
+		RepoType: clients.RepoTypeGitea,
+		// The Gitea/Forgejo client returns ErrUnsupportedFeature for
+		// GetOrgRepoClient, ListLicenses, IsReleaseImmutable,
+		// ListContributors, ListCheckRunsForRef, ListWebhooks, and
+		// filename-filtered ListSuccessfulWorkflowRuns.
+		Capabilities: []Capability{
+			Files, Commits, Issues, Releases, ReleaseAssets,
+			BranchProtection, Statuses, WorkflowRuns, Languages,
+			RepositoryMetadata, RepositoryURL,
+		},
+		Status: map[string]Status{
+			checknames.BinaryArtifacts:      RunsWithGaps,
+			checknames.BranchProtection:     RunsWithGaps,
+			checknames.CIIBestPractices:     RunsWithGaps,
+			checknames.CITests:              NotSupported,
+			checknames.CodeReview:           NotSupported,
+			checknames.Contributors:         NotSupported,
+			checknames.DangerousWorkflow:    NotApplicable,
+			checknames.DependencyUpdateTool: RunsWithGaps,
+			checknames.Fuzzing:              RunsWithGaps,
+			checknames.License:              RunsWithGaps,
+			checknames.Maintained:           RunsWithGaps,
+			checknames.Packaging:            NotSupported,
+			checknames.PinnedDependencies:   RunsWithGaps,
+			checknames.SAST:                 NotSupported,
+			checknames.SBOM:                 RunsWithGaps,
+			checknames.SecurityPolicy:       RunsWithGaps,
+			checknames.SignedReleases:       RunsWithGaps,
+			checknames.TokenPermissions:     NotApplicable,
+			checknames.Vulnerabilities:      RunsWithGaps,
+			checknames.Webhooks:             NotSupported,
+		},
+		Gaps: map[string]string{
+			checknames.BinaryArtifacts:      giteaNotValidated,
+			checknames.BranchProtection:     giteaNotValidated,
+			checknames.CIIBestPractices:     giteaNotValidated,
+			checknames.DependencyUpdateTool: giteaNotValidated,
+			checknames.Fuzzing:              giteaNotValidated,
+			checknames.License:              giteaNotValidated,
+			checknames.Maintained:           giteaNotValidated,
+			checknames.PinnedDependencies:   giteaNotValidated,
+			checknames.SBOM:                 giteaNotValidated,
+			checknames.SecurityPolicy:       giteaNotValidated,
+			checknames.SignedReleases:       giteaNotValidated,
+			checknames.Vulnerabilities:      giteaNotValidated,
 		},
 	},
 	{
