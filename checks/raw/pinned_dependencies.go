@@ -65,8 +65,8 @@ func PinningDependencies(c *checker.CheckRequest) (checker.PinningDependenciesDa
 		return checker.PinningDependenciesData{}, err
 	}
 
-	// Script downloads.
-	if err := collectShellScriptInsecureDownloads(c, &results); err != nil {
+	// Script and Makefile downloads.
+	if err := collectShellAndMakefileInsecureDownloads(c, &results); err != nil {
 		return checker.PinningDependenciesData{}, err
 	}
 
@@ -284,11 +284,21 @@ func dataAsPinnedDependenciesPointer(data interface{}) *checker.PinningDependenc
 	return pdata
 }
 
-func collectShellScriptInsecureDownloads(c *checker.CheckRequest, r *checker.PinningDependenciesData) error {
+func collectShellAndMakefileInsecureDownloads(c *checker.CheckRequest, r *checker.PinningDependenciesData) error {
 	return fileparser.OnMatchingFileContentDo(c.RepoClient, fileparser.PathMatcher{
 		Pattern:       "*",
 		CaseSensitive: false,
-	}, validateShellScriptIsFreeOfInsecureDownloads, r)
+	}, func(pathfn string, content []byte, args ...interface{}) (bool, error) {
+		contShell, err := validateShellScriptIsFreeOfInsecureDownloads(pathfn, content, args...)
+		if err != nil {
+			return false, err
+		}
+		contMake, err := validateMakefileInsecureDownloads(pathfn, content, args...)
+		if err != nil {
+			return false, err
+		}
+		return contShell && contMake, nil
+	}, r)
 }
 
 var validateShellScriptIsFreeOfInsecureDownloads fileparser.DoWhileTrueOnFileContent = func(
@@ -311,6 +321,141 @@ var validateShellScriptIsFreeOfInsecureDownloads fileparser.DoWhileTrueOnFileCon
 
 	if err := validateShellFile(pathfn, 0, 0, content, map[string]bool{}, pdata); err != nil {
 		return false, nil
+	}
+
+	return true, nil
+}
+
+func isMakefile(pathfn string) bool {
+	base := strings.ToLower(path.Base(pathfn))
+	return base == "makefile" || base == "gnumakefile" || strings.HasSuffix(base, ".mk")
+}
+
+type makefileRecipe struct {
+	command   string
+	startLine uint
+	endLine   uint
+}
+
+func isMakefileRuleHeader(line string) bool {
+	if line == "" || line[0] == '\t' {
+		return false
+	}
+	trimmed := strings.TrimSpace(line)
+	if trimmed == "" || strings.HasPrefix(trimmed, "#") {
+		return false
+	}
+	colonIdx := strings.IndexByte(trimmed, ':')
+	if colonIdx <= 0 {
+		return false
+	}
+	eqIdx := strings.IndexByte(trimmed, '=')
+	return eqIdx == -1 || colonIdx < eqIdx
+}
+
+func stripMakefileRecipePrefixes(line string) string {
+	trimmed := strings.TrimLeft(line, "\t ")
+	for len(trimmed) > 0 && (trimmed[0] == '@' || trimmed[0] == '-' || trimmed[0] == '+') {
+		trimmed = strings.TrimLeft(trimmed[1:], " ")
+	}
+	return trimmed
+}
+
+func hasTrailingBackslash(line string) bool {
+	count := 0
+	for i := len(line) - 1; i >= 0 && line[i] == '\\'; i-- {
+		count++
+	}
+	return count%2 == 1
+}
+
+func extractMakefileRecipes(content []byte) []makefileRecipe {
+	rawLines := strings.Split(string(content), "\n")
+	var recipes []makefileRecipe
+	inRule := false
+	inDefine := false
+
+	for i := 0; i < len(rawLines); i++ {
+		line := strings.TrimSuffix(rawLines[i], "\r")
+		trimmed := strings.TrimSpace(line)
+
+		if strings.HasPrefix(trimmed, "define ") || trimmed == "define" {
+			inDefine = true
+			inRule = false
+			continue
+		}
+		if inDefine {
+			if trimmed == "endef" {
+				inDefine = false
+			}
+			continue
+		}
+
+		if trimmed == "" || strings.HasPrefix(trimmed, "#") {
+			continue
+		}
+
+		if line[0] == '\t' && inRule {
+			startLine := uint(i)
+			var buf strings.Builder
+			cmd := stripMakefileRecipePrefixes(line)
+			if cmd == "" || strings.HasPrefix(cmd, "#") {
+				continue
+			}
+			buf.WriteString(strings.ReplaceAll(cmd, "$$", "$"))
+			endLine := startLine
+			for hasTrailingBackslash(line) && i+1 < len(rawLines) {
+				i++
+				endLine = uint(i)
+				line = strings.TrimSuffix(rawLines[i], "\r")
+				buf.WriteByte('\n')
+				cont := strings.TrimLeft(line, "\t ")
+				buf.WriteString(strings.ReplaceAll(cont, "$$", "$"))
+			}
+			recipes = append(recipes, makefileRecipe{
+				startLine: startLine,
+				endLine:   endLine,
+				command:   buf.String(),
+			})
+			continue
+		}
+
+		inRule = isMakefileRuleHeader(line)
+	}
+
+	return recipes
+}
+
+var validateMakefileInsecureDownloads fileparser.DoWhileTrueOnFileContent = func(
+	pathfn string,
+	content []byte,
+	args ...interface{},
+) (bool, error) {
+	if len(args) != 1 {
+		return false, fmt.Errorf(
+			"validateMakefileInsecureDownloads requires exactly 1 arguments: got %v: %w",
+			len(args), errInvalidArgLength)
+	}
+
+	if fileIsInVendorDir(pathfn) {
+		return true, nil
+	}
+
+	if !isMakefile(pathfn) {
+		return true, nil
+	}
+
+	if !fileparser.CheckFileContainsCommands(content, "#") {
+		return true, nil
+	}
+
+	pdata := dataAsPinnedDependenciesPointer(args[0])
+	taintedFiles := make(map[string]bool)
+	for _, recipe := range extractMakefileRecipes(content) {
+		if err := validateShellFile(pathfn, recipe.startLine, recipe.endLine,
+			[]byte(recipe.command), taintedFiles, pdata); err != nil {
+			return false, err
+		}
 	}
 
 	return true, nil
