@@ -201,11 +201,9 @@ func enumerateFiles(repo *git.Repository, rootDir string) ([]string, error) {
 // can't be resolved inside root, because it escapes the checkout or dangles.
 // GetFile already refuses such links, but tools given the local path, such
 // as OSV-Scanner, open files on their own and would follow them. Links to
-// directories inside root are kept.
+// directories inside root are kept. f is an entry ShouldList left out, which
+// is always a symlink.
 func removeUnresolvedLink(root *os.Root, f *object.File) error {
-	if f.Mode != filemode.Symlink {
-		return nil
-	}
 	if _, err := root.Stat(f.Name); err == nil {
 		return nil
 	}

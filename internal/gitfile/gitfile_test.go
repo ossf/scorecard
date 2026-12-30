@@ -20,10 +20,12 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
 	"github.com/go-git/go-git/v5"
+	"github.com/go-git/go-git/v5/plumbing/filemode"
 	"github.com/go-git/go-git/v5/plumbing/object"
 	"github.com/google/go-cmp/cmp"
 	"github.com/google/go-cmp/cmp/cmpopts"
@@ -332,6 +334,38 @@ func TestHandlerLocalPathSymlinks(t *testing.T) {
 	want := []string{"example.txt", "in-repo.txt", "sub/nested.txt"}
 	if d := cmp.Diff(want, files, cmpopts.SortSlices(func(a, b string) bool { return a < b })); d != "" {
 		t.Errorf("ListFiles: -want,+got: %s", d)
+	}
+}
+
+func TestRemoveUnresolvedLinkError(t *testing.T) {
+	t.Parallel()
+	if runtime.GOOS == "windows" || os.Geteuid() == 0 {
+		t.Skip("needs directory permissions that block unlinking")
+	}
+
+	dir := t.TempDir()
+	sub := filepath.Join(dir, "sub")
+	if err := os.Mkdir(sub, 0o700); err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if err := os.Symlink("missing.txt", filepath.Join(sub, "dangling.txt")); err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	// A directory without write permission refuses to unlink its entries.
+	if err := os.Chmod(sub, 0o500); err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	t.Cleanup(func() { os.Chmod(sub, 0o700) }) //nolint:errcheck // best effort, so TempDir can clean up
+
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	t.Cleanup(func() { root.Close() })
+
+	f := &object.File{Name: "sub/dangling.txt", Mode: filemode.Symlink}
+	if err := removeUnresolvedLink(root, f); err == nil {
+		t.Errorf("removeUnresolvedLink: got nil error, want the failed removal reported")
 	}
 }
 
