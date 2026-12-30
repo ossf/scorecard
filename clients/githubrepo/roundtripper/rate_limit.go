@@ -56,7 +56,7 @@ func (gh *rateLimitTransport) RoundTrip(r *http.Request) (*http.Response, error)
 		gh.logger.Info(fmt.Sprintf("Retry-After header set. Waiting %s to retry...", duration))
 		time.Sleep(duration)
 		gh.logger.Info("Retry-After header set. Retrying...")
-		return gh.RoundTrip(r)
+		return gh.retry(r)
 	}
 
 	rateLimit := resp.Header.Get("X-RateLimit-Remaining")
@@ -86,8 +86,20 @@ func (gh *rateLimitTransport) RoundTrip(r *http.Request) (*http.Response, error)
 		time.Sleep(duration)
 		// TODO(log): Previously Warn. Consider logging an error here.
 		gh.logger.Info("Rate limit exceeded. Retrying...")
-		return gh.RoundTrip(r)
+		return gh.retry(r)
 	}
 
 	return resp, nil
+}
+
+// retry sends r again. The first attempt has already read the body, so it needs a new copy.
+func (gh *rateLimitTransport) retry(r *http.Request) (*http.Response, error) {
+	if r.GetBody != nil {
+		body, err := r.GetBody()
+		if err != nil {
+			return nil, fmt.Errorf("error copying request body: %w", err)
+		}
+		r.Body = body
+	}
+	return gh.RoundTrip(r)
 }

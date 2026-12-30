@@ -48,7 +48,8 @@ func (gt *githubTransport) RoundTrip(r *http.Request) (*http.Response, error) {
 	}
 	*r = *r.WithContext(ctx)
 
-	r.Header.Add("Authorization", fmt.Sprintf("Bearer %s", token))
+	// Set, not Add: rateLimitTransport sends the same request again after a wait.
+	r.Header.Set("Authorization", fmt.Sprintf("Bearer %s", token))
 	resp, err := gt.innerTransport.RoundTrip(r)
 	if err != nil {
 		return nil, fmt.Errorf("error in HTTP: %w", err)
