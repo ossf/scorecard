@@ -20,20 +20,22 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"path/filepath"
-	"strings"
 	"sync"
 
 	"github.com/go-git/go-git/v5"
+	"github.com/go-git/go-git/v5/config"
 	"github.com/go-git/go-git/v5/plumbing"
+	"github.com/go-git/go-git/v5/plumbing/filemode"
 	"github.com/go-git/go-git/v5/plumbing/object"
 
 	"github.com/ossf/scorecard/v5/clients"
 )
 
-var errPathTraversal = errors.New("requested file outside repo")
-
-const repoDir = "repo*"
+const (
+	repoDir = "repo*"
+	// pinnedRef holds a commit fetched by SHA.
+	pinnedRef = "refs/scorecard/pinned"
+)
 
 type Handler struct {
 	errSetup  error
@@ -57,6 +59,11 @@ func (h *Handler) Init(ctx context.Context, cloneURL, commitSHA string) {
 
 func (h *Handler) setup() error {
 	h.once.Do(func() {
+		if err := clients.ValidateCommitSHA(h.commitSHA); err != nil {
+			h.errSetup = err
+			return
+		}
+
 		tempDir, err := os.MkdirTemp("", repoDir)
 		if err != nil {
 			h.errSetup = err
@@ -76,15 +83,27 @@ func (h *Handler) setup() error {
 			return
 		}
 
-		// assume the commit SHA is reachable from the default branch
-		// this isn't as flexible as the tarball handler, but good enough for now
 		if h.commitSHA != clients.HeadSHA {
+			hash := plumbing.NewHash(h.commitSHA)
+			// The shallow clone holds only the branch tip, which a push after
+			// the commit was resolved moves past it: fetch the commit by SHA.
+			if _, err := h.gitRepo.CommitObject(hash); err != nil {
+				err := h.gitRepo.FetchContext(h.ctx, &git.FetchOptions{
+					RefSpecs: []config.RefSpec{config.RefSpec(h.commitSHA + ":" + pinnedRef)},
+					Depth:    1,
+					Tags:     git.NoTags,
+				})
+				if err != nil && !errors.Is(err, git.NoErrAlreadyUpToDate) {
+					h.errSetup = fmt.Errorf("fetch specified commit: %w", err)
+					return
+				}
+			}
 			wt, err := h.gitRepo.Worktree()
 			if err != nil {
 				h.errSetup = err
 				return
 			}
-			if err := wt.Checkout(&git.CheckoutOptions{Hash: plumbing.NewHash(h.commitSHA)}); err != nil {
+			if err := wt.Checkout(&git.CheckoutOptions{Hash: hash}); err != nil {
 				h.errSetup = fmt.Errorf("checkout specified commit: %w", err)
 				return
 			}
@@ -92,7 +111,7 @@ func (h *Handler) setup() error {
 
 		// go-git is not thread-safe so list the files inside this sync.Once and save them
 		// https://github.com/go-git/go-git/issues/773
-		files, err := enumerateFiles(h.gitRepo)
+		files, err := enumerateFiles(h.gitRepo, h.tempDir)
 		if err != nil {
 			h.errSetup = err
 			return
@@ -127,7 +146,20 @@ func (h *Handler) ListFiles(predicate func(string) (bool, error)) ([]string, err
 	return files, nil
 }
 
-func enumerateFiles(repo *git.Repository) ([]string, error) {
+// ShouldList reports whether a tree entry belongs in a file listing. A
+// symlink is listed only when its target, resolved inside root, is a regular
+// file. Links that escape the checkout, dangle, or point at a directory are
+// left out, so no check fails on a file it can't read. Archive mode skips
+// every symlink.
+func ShouldList(root *os.Root, f *object.File) bool {
+	if f.Mode != filemode.Symlink {
+		return true
+	}
+	info, err := root.Stat(f.Name)
+	return err == nil && info.Mode().IsRegular()
+}
+
+func enumerateFiles(repo *git.Repository, rootDir string) ([]string, error) {
 	ref, err := repo.Head()
 	if err != nil {
 		return nil, fmt.Errorf("git.Head: %w", err)
@@ -143,9 +175,17 @@ func enumerateFiles(repo *git.Repository) ([]string, error) {
 		return nil, fmt.Errorf("git.Commit.Tree: %w", err)
 	}
 
+	root, err := os.OpenRoot(rootDir)
+	if err != nil {
+		return nil, fmt.Errorf("os.OpenRoot: %w", err)
+	}
+	defer root.Close()
+
 	var files []string
 	err = tree.Files().ForEach(func(f *object.File) error {
-		files = append(files, f.Name)
+		if ShouldList(root, f) {
+			files = append(files, f.Name)
+		}
 		return nil
 	})
 	if err != nil {
@@ -160,13 +200,10 @@ func (h *Handler) GetFile(filename string) (*os.File, error) {
 		return nil, fmt.Errorf("setup: %w", err)
 	}
 
-	// check for path traversal
-	path := filepath.Join(h.tempDir, filename)
-	if !strings.HasPrefix(path, filepath.Clean(h.tempDir)+string(os.PathSeparator)) {
-		return nil, errPathTraversal
-	}
-
-	f, err := os.Open(path)
+	// Open the file within the checkout root. os.OpenInRoot keeps the read
+	// contained even when the requested name resolves through a symlink that
+	// the clone materialized on disk pointing outside the repo.
+	f, err := os.OpenInRoot(h.tempDir, filename)
 	if err != nil {
 		return nil, fmt.Errorf("open file: %w", err)
 	}

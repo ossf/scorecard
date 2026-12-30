@@ -19,6 +19,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net/http"
 	"os"
 	"strings"
 	"time"
@@ -30,10 +31,12 @@ import (
 	"github.com/microsoft/azure-devops-go-api/azuredevops/v7/policy"
 	"github.com/microsoft/azure-devops-go-api/azuredevops/v7/projectanalysis"
 	"github.com/microsoft/azure-devops-go-api/azuredevops/v7/search"
+	"github.com/microsoft/azure-devops-go-api/azuredevops/v7/security"
 	"github.com/microsoft/azure-devops-go-api/azuredevops/v7/servicehooks"
 	"github.com/microsoft/azure-devops-go-api/azuredevops/v7/workitemtracking"
 
 	"github.com/ossf/scorecard/v5/clients"
+	sce "github.com/ossf/scorecard/v5/errors"
 )
 
 var (
@@ -85,7 +88,11 @@ func (c *Client) InitRepo(inputRepo clients.Repo, commitSHA string, commitDepth 
 		c.commitDepth = commitDepth
 	}
 
-	branch := strings.TrimPrefix(*repo.DefaultBranch, "refs/heads/")
+	// A repository with no commits has no default branch.
+	var branch string
+	if repo.DefaultBranch != nil {
+		branch = strings.TrimPrefix(*repo.DefaultBranch, "refs/heads/")
+	}
 
 	c.repourl = &Repo{
 		scheme:        azdoRepo.scheme,
@@ -97,6 +104,14 @@ func (c *Client) InitRepo(inputRepo clients.Repo, commitSHA string, commitDepth 
 		id:            repo.Id.String(),
 		defaultBranch: branch,
 		commitSHA:     commitSHA,
+	}
+
+	if commitSHA == headCommit {
+		pinned, err := resolveHead(c.ctx, c.azdoClient.GetBranch, c.repourl.id, branch)
+		if err != nil {
+			return err
+		}
+		c.repourl.pinnedSHA = pinned
 	}
 
 	c.audit.init(c.ctx, c.repourl)
@@ -126,6 +141,35 @@ func (c *Client) InitRepo(inputRepo clients.Repo, commitSHA string, commitDepth 
 	c.zip.init(c.ctx, c.repourl)
 
 	return nil
+}
+
+// resolveHead returns the commit the default branch points to, so files
+// and the reported commit come from the same commit even if a push lands
+// during the scan. A missing branch, or none in a repository with no
+// commits, has nothing to pin and returns "" with no error.
+func resolveHead(
+	ctx context.Context,
+	getBranch func(context.Context, git.GetBranchArgs) (*git.GitBranchStats, error),
+	repoID, branch string,
+) (string, error) {
+	if branch == "" {
+		return "", nil
+	}
+	b, err := getBranch(ctx, git.GetBranchArgs{RepositoryId: &repoID, Name: &branch})
+	if err != nil {
+		var wrapped azuredevops.WrappedError
+		var wrappedPtr *azuredevops.WrappedError
+		switch {
+		case errors.As(err, &wrapped) && wrapped.StatusCode != nil && *wrapped.StatusCode == http.StatusNotFound,
+			errors.As(err, &wrappedPtr) && wrappedPtr.StatusCode != nil && *wrappedPtr.StatusCode == http.StatusNotFound:
+			return "", nil
+		}
+		return "", sce.WithMessage(sce.ErrRepoUnreachable, fmt.Sprintf("resolving HEAD: %v", err))
+	}
+	if b == nil || b.Commit == nil || b.Commit.CommitId == nil {
+		return "", nil
+	}
+	return *b.Commit.CommitId, nil
 }
 
 func (c *Client) URI() string {
@@ -202,6 +246,10 @@ func (c *Client) ListReleases() ([]clients.Release, error) {
 	return c.releases.listReleases()
 }
 
+func (c *Client) IsReleaseImmutable(owner, repo, tag string) (bool, error) {
+	return false, clients.ErrUnsupportedFeature
+}
+
 func (c *Client) ListContributors() ([]clients.User, error) {
 	return c.contributors.listContributors()
 }
@@ -244,8 +292,14 @@ func CreateAzureDevOpsClient(ctx context.Context, repo clients.Repo) (*Client, e
 }
 
 func CreateAzureDevOpsClientWithToken(ctx context.Context, token string, repo clients.Repo) (*Client, error) {
+	return newClient(ctx, token, "https://"+repo.Host(), strings.Split(repo.Path(), "/")[0])
+}
+
+// newClient returns a client for an organization on the Azure DevOps
+// instance at baseURL, such as https://dev.azure.com.
+func newClient(ctx context.Context, token, baseURL, organization string) (*Client, error) {
 	// https://dev.azure.com/<org>
-	url := "https://" + repo.Host() + "/" + strings.Split(repo.Path(), "/")[0]
+	url := baseURL + "/" + organization
 	connection := azuredevops.NewPatConnection(url, token)
 
 	client := azuredevops.NewClient(connection, url)
@@ -294,7 +348,8 @@ func CreateAzureDevOpsClientWithToken(ctx context.Context, token string, repo cl
 			auditClient: auditClient,
 		},
 		branches: &branchesHandler{
-			gitClient: gitClient,
+			gitClient:      gitClient,
+			securityClient: security.NewClient(ctx, connection),
 		},
 		builds: &buildsHandler{
 			buildClient: buildClient,
@@ -327,8 +382,6 @@ func CreateAzureDevOpsClientWithToken(ctx context.Context, token string, repo cl
 		workItems: &workItemsHandler{
 			workItemsClient: workItemsClient,
 		},
-		zip: &zipHandler{
-			client: client,
-		},
+		zip: newZipHandler(client, baseURL),
 	}, nil
 }
