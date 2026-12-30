@@ -19,6 +19,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"sync"
 
@@ -185,14 +186,31 @@ func enumerateFiles(repo *git.Repository, rootDir string) ([]string, error) {
 	err = tree.Files().ForEach(func(f *object.File) error {
 		if ShouldList(root, f) {
 			files = append(files, f.Name)
+			return nil
 		}
-		return nil
+		return removeUnresolvedLink(root, f)
 	})
 	if err != nil {
 		return nil, fmt.Errorf("git.Tree.Files: %w", err)
 	}
 
 	return files, nil
+}
+
+// removeUnresolvedLink deletes a symlink from the checkout when its target
+// can't be resolved inside root, because it escapes the checkout or dangles.
+// GetFile already refuses such links, but tools given the local path, such
+// as OSV-Scanner, open files on their own and would follow them. Links to
+// directories inside root are kept. f is an entry ShouldList left out, which
+// is always a symlink.
+func removeUnresolvedLink(root *os.Root, f *object.File) error {
+	if _, err := root.Stat(f.Name); err == nil {
+		return nil
+	}
+	if err := root.Remove(f.Name); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return fmt.Errorf("removing symlink %s: %w", f.Name, err)
+	}
+	return nil
 }
 
 func (h *Handler) GetFile(filename string) (*os.File, error) {
