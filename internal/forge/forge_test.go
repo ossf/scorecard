@@ -317,6 +317,7 @@ func TestForType(t *testing.T) {
 	}
 }
 
+//nolint:paralleltest // reads and sets environment variables
 func TestResolveGitea(t *testing.T) {
 	// Resolve reads the environment once per call, so this test is not parallel.
 	t.Setenv("SCORECARD_EXPERIMENTAL", "1")

@@ -21,7 +21,6 @@ import (
 	"github.com/ossf/scorecard/v5/internal/forgetest"
 )
 
-//nolint:paralleltest // the suite captures log output in one case
 func TestClientContract(t *testing.T) {
 	forgetest.Run(t, forgetest.Harness{
 		Forge:    "Gitea",

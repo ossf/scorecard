@@ -35,14 +35,21 @@ import (
 )
 
 const (
-	maxArchiveEntries = 100000
-	maxArchiveBytes   = 200 << 20
+	maxArchiveEntries  = 100000
+	maxArchiveBytes    = 200 << 20
+	defaultCommitDepth = 30
 )
 
 var (
-	errUnsupportedRepoType = errors.New("unsupported repository type for gitearepo client")
-	errUnexpectedStatus    = errors.New("unexpected HTTP status from Gitea/Forgejo API")
-	errEmptyRepo           = errors.New("repository has no commits")
+	errUnsupportedRepoType   = errors.New("unsupported repository type for gitearepo client")
+	errUnexpectedStatus      = errors.New("unexpected HTTP status from Gitea/Forgejo API")
+	errEmptyRepo             = errors.New("repository has no commits")
+	errInvalidFilePath       = errors.New("invalid file path")
+	errRepoNotInitialized    = errors.New("gitea client: repository not initialized")
+	errArchiveTooManyEntries = errors.New("archive has too many entries")
+	errArchiveTooLarge       = errors.New("archive is too large")
+	errArchivePathOutsideTop = errors.New("archive contains a path outside top-level directory")
+	errArchiveUnsafePath     = errors.New("archive contains an unsafe path")
 )
 
 type apiRepo struct {
@@ -139,6 +146,7 @@ type Client struct {
 	// the archive has a top-level directory, so Close removes both.
 	tempDir     string
 	snapshotDir string
+	commitDepth int
 	emptyRepo   bool
 }
 
@@ -182,12 +190,12 @@ func tokenForHost(host string) string {
 	if strings.EqualFold(host, CodebergHost) {
 		return strings.TrimSpace(os.Getenv("CODEBERG_AUTH_TOKEN"))
 	}
-	for _, envKey := range []string{"GITEA_HOST", "FORGEJO_HOST"} {
+	for _, envKey := range []string{giteaHostEnv, forgejoHostEnv} {
 		configured := normalizeHost(os.Getenv(envKey))
 		if configured == "" || !strings.EqualFold(host, configured) {
 			continue
 		}
-		if envKey == "FORGEJO_HOST" {
+		if envKey == forgejoHostEnv {
 			return strings.TrimSpace(os.Getenv("FORGEJO_AUTH_TOKEN"))
 		}
 		return strings.TrimSpace(os.Getenv("GITEA_AUTH_TOKEN"))
@@ -255,13 +263,17 @@ func (c *Client) ref() string {
 // InitRepo initializes the client for the given repository and commit SHA.
 // A HEAD commit is resolved to the default branch's current commit, so later
 // reads use that snapshot and do not follow pushes made after initialization.
-func (c *Client) InitRepo(repo clients.Repo, commitSHA string, _ int) error {
+func (c *Client) InitRepo(repo clients.Repo, commitSHA string, commitDepth int) error {
 	r, ok := repo.(*Repo)
 	if !ok {
 		return fmt.Errorf("%w: %T", errUnsupportedRepoType, repo)
 	}
+	if commitDepth <= 0 {
+		commitDepth = defaultCommitDepth
+	}
 	c.repo = r
 	c.commitSHA = commitSHA
+	c.commitDepth = commitDepth
 	c.tempDir = ""
 	c.snapshotDir = ""
 	c.emptyRepo = false
@@ -343,7 +355,7 @@ func (c *Client) ListFiles(predicate func(string) (bool, error)) ([]string, erro
 		}
 		rel, err := filepath.Rel(root, path)
 		if err != nil {
-			return err
+			return fmt.Errorf("computing relative path: %w", err)
 		}
 		name := filepath.ToSlash(rel)
 		ok, err := predicate(name)
@@ -381,7 +393,7 @@ func (c *Client) GetFileReader(filename string) (io.ReadCloser, error) {
 	}
 	clean := filepath.Clean(filepath.FromSlash(filename))
 	if filepath.IsAbs(clean) || clean == ".." || strings.HasPrefix(clean, ".."+string(os.PathSeparator)) {
-		return nil, fmt.Errorf("invalid file path %q", filename)
+		return nil, fmt.Errorf("%w: %q", errInvalidFilePath, filename)
 	}
 	f, err := os.Open(filepath.Join(root, clean))
 	if err != nil {
@@ -397,7 +409,7 @@ func (c *Client) ensureSnapshot() (string, error) {
 		return c.snapshotDir, nil
 	}
 	if c.repo == nil {
-		return "", errors.New("gitea client: repository not initialized")
+		return "", errRepoNotInitialized
 	}
 	dir, err := os.MkdirTemp("", "scorecard-gitea-")
 	if err != nil {
@@ -458,7 +470,7 @@ func extractArchive(r io.Reader, dest string) error {
 	top := ""
 	for {
 		hdr, err := tr.Next()
-		if err == io.EOF {
+		if errors.Is(err, io.EOF) {
 			break
 		}
 		if err != nil {
@@ -466,61 +478,78 @@ func extractArchive(r io.Reader, dest string) error {
 		}
 		entries++
 		if entries > maxArchiveEntries {
-			return fmt.Errorf("archive has too many entries (more than %d)", maxArchiveEntries)
+			return fmt.Errorf("%w: more than %d", errArchiveTooManyEntries, maxArchiveEntries)
 		}
 		bytes += hdr.Size
 		if bytes > maxArchiveBytes {
-			return fmt.Errorf("archive is too large (more than %d bytes)", maxArchiveBytes)
+			return fmt.Errorf("%w: more than %d bytes", errArchiveTooLarge, maxArchiveBytes)
 		}
 		if hdr.Name == "." {
 			continue
 		}
-		name := filepath.ToSlash(hdr.Name)
-		// Gitea archives wrap the tree in one top-level directory; every
-		// entry must live under it, so a root-level entry is an escape.
-		component := name
-		if i := strings.IndexByte(component, '/'); i >= 0 {
-			component = component[:i]
+		target, nextTop, err := validateArchivePath(dest, top, hdr.Name)
+		if err != nil {
+			return err
 		}
-		if top == "" {
-			top = component
-		} else if component != top {
-			return fmt.Errorf("archive contains a path outside %q: %q", top, name)
+		top = nextTop
+		remaining := maxArchiveBytes - (bytes - hdr.Size)
+		if err := extractArchiveEntry(tr, hdr, target, remaining); err != nil {
+			return err
 		}
-		if !filepath.IsLocal(hdr.Name) {
-			return fmt.Errorf("archive contains an unsafe path %q", hdr.Name)
+	}
+	return nil
+}
+
+func validateArchivePath(dest, top, rawName string) (string, string, error) {
+	name := filepath.ToSlash(rawName)
+	// Gitea archives wrap the tree in one top-level directory; every
+	// entry must live under it, so a root-level entry is an escape.
+	component := name
+	if i := strings.IndexByte(component, '/'); i >= 0 {
+		component = component[:i]
+	}
+	if top == "" {
+		top = component
+	} else if component != top {
+		return "", "", fmt.Errorf("%w: %q outside %q", errArchivePathOutsideTop, name, top)
+	}
+	if !filepath.IsLocal(rawName) {
+		return "", "", fmt.Errorf("%w: %q", errArchiveUnsafePath, rawName)
+	}
+	target := filepath.Join(dest, filepath.FromSlash(rawName))
+	rel, err := filepath.Rel(dest, target)
+	if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(os.PathSeparator)) ||
+		(rel != top && !strings.HasPrefix(rel, top+string(os.PathSeparator))) {
+		return "", "", fmt.Errorf("%w: %q", errArchiveUnsafePath, rawName)
+	}
+	return target, top, nil
+}
+
+func extractArchiveEntry(tr *tar.Reader, hdr *tar.Header, target string, maxBytes int64) error {
+	switch hdr.Typeflag {
+	case tar.TypeDir:
+		if err := os.MkdirAll(target, 0o755); err != nil {
+			return fmt.Errorf("creating %s: %w", hdr.Name, err)
 		}
-		target := filepath.Join(dest, filepath.FromSlash(hdr.Name))
-		rel, err := filepath.Rel(dest, target)
-		if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(os.PathSeparator)) ||
-			(rel != top && !strings.HasPrefix(rel, top+string(os.PathSeparator))) {
-			return fmt.Errorf("archive contains an unsafe path %q", hdr.Name)
+	case tar.TypeReg:
+		if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
+			return fmt.Errorf("creating directory for %s: %w", hdr.Name, err)
 		}
-		switch hdr.Typeflag {
-		case tar.TypeDir:
-			if err := os.MkdirAll(target, 0o755); err != nil {
-				return fmt.Errorf("creating %s: %w", hdr.Name, err)
-			}
-		case tar.TypeReg, tar.TypeRegA:
-			if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
-				return fmt.Errorf("creating directory for %s: %w", hdr.Name, err)
-			}
-			f, err := os.OpenFile(target, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, os.FileMode(hdr.Mode)&0o777)
-			if err != nil {
-				return fmt.Errorf("creating %s: %w", hdr.Name, err)
-			}
-			if _, err := io.Copy(f, tr); err != nil {
-				f.Close()
-				return fmt.Errorf("writing %s: %w", hdr.Name, err)
-			}
-			if err := f.Close(); err != nil {
-				return fmt.Errorf("closing %s: %w", hdr.Name, err)
-			}
-		case tar.TypeSymlink, tar.TypeLink:
-			// Skip links: the local path holds regular files only.
-		default:
-			// Skip devices, FIFOs, and sockets.
+		f, err := os.OpenFile(target, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, os.FileMode(hdr.Mode)&0o777)
+		if err != nil {
+			return fmt.Errorf("creating %s: %w", hdr.Name, err)
 		}
+		if _, err := io.Copy(f, io.LimitReader(tr, maxBytes)); err != nil {
+			f.Close()
+			return fmt.Errorf("writing %s: %w", hdr.Name, err)
+		}
+		if err := f.Close(); err != nil {
+			return fmt.Errorf("closing %s: %w", hdr.Name, err)
+		}
+	case tar.TypeSymlink, tar.TypeLink:
+		// Skip links: the local path holds regular files only.
+	default:
+		// Skip devices, FIFOs, and sockets.
 	}
 	return nil
 }
@@ -530,7 +559,7 @@ func extractArchive(r io.Reader, dest string) error {
 func archiveRoot(dir string) (string, error) {
 	entries, err := os.ReadDir(dir)
 	if err != nil {
-		return "", err
+		return "", fmt.Errorf("reading archive root: %w", err)
 	}
 	if len(entries) == 1 && entries[0].IsDir() {
 		return filepath.Join(dir, entries[0].Name()), nil
@@ -585,10 +614,20 @@ func (c *Client) GetOrgRepoClient(_ context.Context) (clients.RepoClient, error)
 
 // ListCommits returns recent commits on the active ref.
 func (c *Client) ListCommits() ([]clients.Commit, error) {
+	if c.emptyRepo {
+		return nil, nil
+	}
+	limit := c.commitDepth
+	if limit <= 0 {
+		limit = defaultCommitDepth
+	}
 	var raw []apiCommit
-	path := fmt.Sprintf("%s/commits?sha=%s", c.apiRepoPath(), url.QueryEscape(c.ref()))
+	path := fmt.Sprintf("%s/commits?sha=%s&limit=%d", c.apiRepoPath(), url.QueryEscape(c.ref()), limit)
 	if _, err := c.getJSON(path, &raw); err != nil {
 		return nil, fmt.Errorf("listing commits: %w", err)
+	}
+	if len(raw) > limit {
+		raw = raw[:limit]
 	}
 	commits := make([]clients.Commit, 0, len(raw))
 	for _, item := range raw {
@@ -663,24 +702,18 @@ func (c *Client) IsReleaseImmutable(_, _, _ string) (bool, error) {
 	return false, clients.ErrUnsupportedFeature
 }
 
-// ListContributors returns repository collaborators/contributors.
+// ListContributors is not supported: the Gitea/Forgejo collaborators endpoint
+// does not return contribution counts or affiliations.
 func (c *Client) ListContributors() ([]clients.User, error) {
-	var raw []apiUser
-	if _, err := c.getJSON(c.apiRepoPath()+"/collaborators", &raw); err != nil {
-		return nil, fmt.Errorf("listing contributors: %w", err)
-	}
-	users := make([]clients.User, 0, len(raw))
-	for _, u := range raw {
-		users = append(users, clients.User{
-			ID:    u.ID,
-			Login: u.Login,
-		})
-	}
-	return users, nil
+	return nil, clients.ErrUnsupportedFeature
 }
 
 // ListSuccessfulWorkflowRuns returns successful Forgejo/Gitea Actions workflow runs.
-func (c *Client) ListSuccessfulWorkflowRuns(_ string) ([]clients.WorkflowRun, error) {
+// Filename-specific filtering is not yet supported.
+func (c *Client) ListSuccessfulWorkflowRuns(filename string) ([]clients.WorkflowRun, error) {
+	if filename != "" {
+		return nil, clients.ErrUnsupportedFeature
+	}
 	var raw apiActionRunsResponse
 	_, err := c.getJSON(c.apiRepoPath()+"/actions/runs", &raw)
 	if err != nil {
@@ -721,20 +754,10 @@ func (c *Client) ListStatuses(ref string) ([]clients.Status, error) {
 	return statuses, nil
 }
 
-// ListWebhooks returns webhooks configured on the repository.
+// ListWebhooks is not supported: the Gitea/Forgejo hooks API does not expose
+// whether a webhook is configured with an authentication secret.
 func (c *Client) ListWebhooks() ([]clients.Webhook, error) {
-	var raw []apiWebhook
-	if _, err := c.getJSON(c.apiRepoPath()+"/hooks", &raw); err != nil {
-		return nil, fmt.Errorf("listing webhooks: %w", err)
-	}
-	hooks := make([]clients.Webhook, 0, len(raw))
-	for _, h := range raw {
-		hooks = append(hooks, clients.Webhook{
-			ID:             h.ID,
-			UsesAuthSecret: h.Active,
-		})
-	}
-	return hooks, nil
+	return nil, clients.ErrUnsupportedFeature
 }
 
 // ListProgrammingLanguages returns languages detected in the repository.

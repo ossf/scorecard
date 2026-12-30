@@ -337,7 +337,7 @@ func (s *Server) handler(isTarget bool) http.Handler {
 	mux.HandleFunc("GET /api/v1/repos/{owner}/{repo}", func(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, map[string]any{
 			"id":             1,
-			"name":           r.PathValue("repo"),
+			nameKey:          r.PathValue("repo"),
 			"default_branch": Branch,
 			"archived":       false,
 			"created_at":     commitDate,

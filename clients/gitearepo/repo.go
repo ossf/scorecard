@@ -26,7 +26,9 @@ import (
 
 const (
 	// CodebergHost is the default host for Codeberg (Forgejo-based).
-	CodebergHost = "codeberg.org"
+	CodebergHost   = "codeberg.org"
+	giteaHostEnv   = "GITEA_HOST"
+	forgejoHostEnv = "FORGEJO_HOST"
 )
 
 var (
@@ -101,7 +103,7 @@ func HasGiteaHost(uri string) bool {
 		return true
 	}
 
-	for _, envKey := range []string{"GITEA_HOST", "FORGEJO_HOST"} {
+	for _, envKey := range []string{giteaHostEnv, forgejoHostEnv} {
 		if configured := strings.TrimSpace(os.Getenv(envKey)); configured != "" {
 			if strings.EqualFold(host, configured) {
 				return true

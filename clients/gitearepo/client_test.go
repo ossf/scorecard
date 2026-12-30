@@ -221,9 +221,9 @@ func TestClientMetadataAndActions(t *testing.T) {
 		t.Errorf("IsReleaseImmutable() = %v, %v; want ErrUnsupportedFeature", immutable, err)
 	}
 
-	contributors, err := client.ListContributors()
-	if err != nil || len(contributors) != 1 || contributors[0].Login != "alice" {
-		t.Errorf("ListContributors() = %v, %v", contributors, err)
+	_, err = client.ListContributors()
+	if !errors.Is(err, clients.ErrUnsupportedFeature) {
+		t.Errorf("ListContributors() error = %v, want %v", err, clients.ErrUnsupportedFeature)
 	}
 
 	runs, err := client.ListSuccessfulWorkflowRuns("")
@@ -236,9 +236,9 @@ func TestClientMetadataAndActions(t *testing.T) {
 		t.Errorf("ListStatuses() = %v, %v", statuses, err)
 	}
 
-	hooks, err := client.ListWebhooks()
-	if err != nil || len(hooks) != 1 || !hooks[0].UsesAuthSecret {
-		t.Errorf("ListWebhooks() = %v, %v", hooks, err)
+	_, err = client.ListWebhooks()
+	if !errors.Is(err, clients.ErrUnsupportedFeature) {
+		t.Errorf("ListWebhooks() error = %v, want %v", err, clients.ErrUnsupportedFeature)
 	}
 
 	path, err := client.LocalPath()
