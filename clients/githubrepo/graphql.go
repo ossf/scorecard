@@ -158,6 +158,23 @@ func (handler *graphqlHandler) init(ctx context.Context, repourl *Repo, commitDe
 	handler.issues = nil
 }
 
+func isRetryableBadGateway(ctx context.Context, err error, retries int) bool {
+	if retries >= retryLimit {
+		return false
+	}
+	if ctx != nil && ctx.Err() != nil {
+		return false
+	}
+	return strings.Contains(err.Error(), "502 Bad Gateway")
+}
+
+func halveCommitLimit(commits githubv4.Int) githubv4.Int {
+	if commits > 1 {
+		return commits / 2
+	}
+	return commits
+}
+
 func populateCommits(handler *graphqlHandler, vars map[string]interface{}) ([]clients.Commit, error) {
 	var commits []clients.Commit
 	commitsLeft, ok := vars["commitsToAnalyze"].(githubv4.Int)
@@ -170,10 +187,10 @@ func populateCommits(handler *graphqlHandler, vars map[string]interface{}) ([]cl
 		vars["commitsToAnalyze"] = commitsRequested
 		if err := handler.client.Query(handler.ctx, handler.data, vars); err != nil {
 			// 502 usually indicate timeouts, where we're requesting too much data
-			// so make our requests smaller and try again
-			if retries < retryLimit && strings.Contains(err.Error(), "502 Bad Gateway") {
+			// so make our requests smaller and try again.
+			if isRetryableBadGateway(handler.ctx, err, retries) {
 				retries++
-				commitsRequested /= 2
+				commitsRequested = halveCommitLimit(commitsRequested)
 				continue
 			}
 			return nil, sce.WithMessage(sce.ErrScorecardInternal, fmt.Sprintf("githubv4.Query: %v", err))
