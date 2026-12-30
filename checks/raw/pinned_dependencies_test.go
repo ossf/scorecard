@@ -3003,3 +3003,37 @@ func TestAnalyseCentralPackageManagementPinned(t *testing.T) {
 func newString(s string) *string {
 	return &s
 }
+
+// A runner group without labels says nothing about the OS, so its run steps
+// must still be scanned for package manager dependencies.
+func TestGithubWorkflowRunnerGroupPkgManagerPinning(t *testing.T) {
+	t.Parallel()
+
+	p := ".github/workflows/github-workflow-pkg-managers-runner-group.yaml"
+	content, err := os.ReadFile("./testdata/" + p)
+	if err != nil {
+		t.Fatalf("cannot read file: %v", err)
+	}
+
+	var r checker.PinningDependenciesData
+	if _, err := validateGitHubWorkflowIsFreeOfInsecureDownloads(p, content, &r); err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	if len(r.Dependencies) != 1 {
+		t.Fatalf("expected 1 dependency. Got %v", len(r.Dependencies))
+	}
+	dep := r.Dependencies[0]
+	if dep.Type != checker.DependencyUseTypeNpmCommand {
+		t.Errorf("expected type %v. Got %v", checker.DependencyUseTypeNpmCommand, dep.Type)
+	}
+	if dep.Pinned == nil || *dep.Pinned {
+		t.Errorf("expected an unpinned dependency. Got %v", dep.Pinned)
+	}
+	if dep.Location == nil {
+		t.Fatal("expected a location")
+	}
+	if dep.Location.Path != p || dep.Location.Snippet != "npm install example-package" {
+		t.Errorf("unexpected location: %+v", dep.Location)
+	}
+}
