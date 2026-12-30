@@ -21,7 +21,11 @@ import (
 	"io"
 	"os"
 	"strings"
+	"time"
 
+	"sigs.k8s.io/release-utils/version"
+
+	"github.com/ossf/scorecard/v5/clients"
 	"github.com/ossf/scorecard/v5/internal/conformance"
 	"github.com/ossf/scorecard/v5/internal/conformance/catalog"
 	sclog "github.com/ossf/scorecard/v5/log"
@@ -36,8 +40,10 @@ var errNoMappedProbes = errors.New("no mapped requirement applies to the profile
 
 // runConformance evaluates the selected catalog release for one repository
 // and writes the results. It runs only the probes the release's mappings
-// name, and computes no check scores.
-func runConformance(ctx context.Context, o *options.Options, uri string) error {
+// name, and computes no check scores. If the scan fails, it still writes
+// results, with each evaluated requirement UNKNOWN, and returns the error.
+// The extra options are applied last; tests use them to supply clients.
+func runConformance(ctx context.Context, o *options.Options, uri string, extra ...scorecard.Option) error {
 	fmt.Fprintln(os.Stderr, experimentalWarning)
 
 	release, err := catalog.Lookup(o.Catalog)
@@ -66,13 +72,27 @@ func runConformance(ctx context.Context, o *options.Options, uri string) error {
 	if strings.EqualFold(o.FileMode, options.FileModeGit) {
 		opts = append(opts, scorecard.WithFileModeGit())
 	}
+	opts = append(opts, extra...)
+
+	var report *conformance.Report
+	var runErr error
 	result, err := scorecard.Run(ctx, repo, opts...)
 	if err != nil {
-		return fmt.Errorf("run: %w", err)
+		runErr = fmt.Errorf("run: %w", err)
+		report = failedRunReport(repo.URI(), o.Commit, release, o.Profile, err)
+	} else {
+		report = conformanceReport(&result, release, o.Profile)
 	}
 
-	report := conformanceReport(&result, release, o.Profile)
+	if err := writeResults(o, report); err != nil {
+		return errors.Join(runErr, err)
+	}
+	return runErr
+}
 
+// writeResults writes the report to the --output file, or to standard
+// output when there is none.
+func writeResults(o *options.Options, report *conformance.Report) error {
 	if o.ResultsFile == "" {
 		return writeConformance(os.Stdout, o.Format, report)
 	}
@@ -90,6 +110,35 @@ func runConformance(ctx context.Context, o *options.Options, uri string) error {
 		return fmt.Errorf("close output file: %w", err)
 	}
 	return nil
+}
+
+// failedRunReport is the report for a scan that failed, so no requirement
+// could be decided: each mapped requirement in the profile is UNKNOWN, and
+// its explanation gives the failure. The scan didn't resolve the commit,
+// so the report records the requested commit, or none for HEAD.
+func failedRunReport(
+	repo, commit string,
+	release *conformance.Release,
+	profile string,
+	cause error,
+) *conformance.Report {
+	if strings.EqualFold(commit, clients.HeadSHA) {
+		commit = ""
+	}
+	explanation := fmt.Sprintf("Could not collect the data to evaluate this requirement (%v).", cause)
+	results, notEvaluated := conformance.EvaluateUnknown(release, profile, explanation)
+	info := version.GetVersionInfo()
+	return &conformance.Report{
+		Date:             time.Now(),
+		Release:          release,
+		Repo:             repo,
+		Commit:           commit,
+		ScorecardVersion: info.GitVersion,
+		ScorecardCommit:  info.GitCommit,
+		Profile:          profile,
+		Results:          results,
+		NotEvaluated:     notEvaluated,
+	}
 }
 
 // unknownBranch is what Scorecard records as the default branch when the
