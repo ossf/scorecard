@@ -16,8 +16,10 @@ package org
 
 import (
 	"context"
+	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"strings"
 	"testing"
 )
@@ -71,6 +73,47 @@ func TestListOrgRepos_PaginationAndArchived(t *testing.T) {
 	}
 	if !strings.Contains(repos[0], "repo2") || !strings.Contains(repos[1], "repo3") {
 		t.Fatalf("unexpected repos: %v", repos)
+	}
+}
+
+// ListOrgRepos sends its requests to the same host as the repository client:
+// GH_HOST when set, otherwise github.com.
+func TestListOrgRepos_Host(t *testing.T) {
+	tests := []struct {
+		name     string
+		ghHost   string
+		wantHost string
+		wantPath string
+	}{
+		{name: "GH_HOST unset", wantHost: "api.github.com", wantPath: "/orgs/acme/repos"},
+		{name: "GH_HOST is github.com", ghHost: "github.com", wantHost: "api.github.com", wantPath: "/orgs/acme/repos"},
+		{name: "GH_HOST is an enterprise host", ghHost: "ghe.example.com", wantHost: "ghe.example.com", wantPath: "/api/v3/orgs/acme/repos"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Setenv("GH_HOST", tt.ghHost)
+			if tt.ghHost == "" {
+				os.Unsetenv("GH_HOST")
+			}
+
+			var gotHost, gotPath string
+			rt := httpTransportFunc(func(req *http.Request) (*http.Response, error) {
+				gotHost, gotPath = req.URL.Host, req.URL.Path
+				return &http.Response{
+					StatusCode: http.StatusOK,
+					Header:     http.Header{"Content-Type": []string{"application/json"}},
+					Body:       io.NopCloser(strings.NewReader(`[]`)),
+					Request:    req,
+				}, nil
+			})
+
+			if _, err := ListOrgRepos(t.Context(), "acme", rt); err != nil {
+				t.Fatalf("ListOrgRepos returned error: %v", err)
+			}
+			if gotHost != tt.wantHost || gotPath != tt.wantPath {
+				t.Errorf("request sent to %s%s, want %s%s", gotHost, gotPath, tt.wantHost, tt.wantPath)
+			}
+		})
 	}
 }
 
