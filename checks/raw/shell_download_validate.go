@@ -461,33 +461,136 @@ func isNpmDownload(cmd []string) bool {
 	return false
 }
 
-func isNpmUnpinnedDownload(cmd []string) bool {
-	for i := 1; i < len(cmd); i++ {
-		// `npm ci` will verify all hashes are present.
-		if strings.EqualFold(cmd[i], "ci") {
-			return false
-		}
+// npmFlagsWithValue lists npm options that take their value as a separate
+// argument, so the argument following the flag must not be treated as a
+// package name.
+var npmFlagsWithValue = map[string]bool{
+	"--access":                true,
+	"--audit-level":           true,
+	"--before":                true,
+	"--cache":                 true,
+	"--cafile":                true,
+	"--cert":                  true,
+	"--cpu":                   true,
+	"--depth":                 true,
+	"--globalconfig":          true,
+	"--https-proxy":           true,
+	"--include":               true,
+	"--install-strategy":      true,
+	"--key":                   true,
+	"--libc":                  true,
+	"--location":              true,
+	"--lockfile-version":      true,
+	"--loglevel":              true,
+	"--logs-dir":              true,
+	"--node-options":          true,
+	"--noproxy":               true,
+	"--omit":                  true,
+	"--os":                    true,
+	"--otp":                   true,
+	"--prefix":                true,
+	"--preid":                 true,
+	"--proxy":                 true,
+	"--registry":              true,
+	"--replace-registry-host": true,
+	"--save-prefix":           true,
+	"--scope":                 true,
+	"--script-shell":          true,
+	"--searchexclude":         true,
+	"--searchlimit":           true,
+	"--searchopts":            true,
+	"--searchstaleness":       true,
+	"--shell":                 true,
+	"--tag":                   true,
+	"--umask":                 true,
+	"--user":                  true,
+	"--userconfig":            true,
+	"--viewer":                true,
+	"--workspace":             true,
+	"-w":                      true,
+}
 
-		// Check if the package is of any of the
-		// following formats: https://docs.npmjs.com/about-packages-and-modules#npm-package-git-url-formats
-		if strings.HasPrefix(cmd[i], "github:") ||
-			strings.HasPrefix(cmd[i], "git://") ||
-			strings.HasPrefix(cmd[i], "git+http://") ||
-			strings.HasPrefix(cmd[i], "git+https://") {
-			// We expect the URL to only have 1 #, but
-			// we can check whether it has more and
-			// is invalid.
-			s := strings.SplitN(cmd[i], "#", 5)
-			if len(s) != 2 {
-				return true
+// npmFlagConsumesNextArg reports whether arg is an npm flag whose value is the
+// following argument. Values passed inline with "=" do not consume the next
+// argument.
+func npmFlagConsumesNextArg(arg, next string) bool {
+	if !strings.HasPrefix(arg, "-") || strings.Contains(arg, "=") {
+		return false
+	}
+	return npmFlagsWithValue[arg] && next != ""
+}
+
+func isNpmPackageArg(arg string) bool {
+	// Check if the package is of any of the following formats:
+	// https://docs.npmjs.com/about-packages-and-modules#npm-package-git-url-formats
+	if !strings.HasPrefix(arg, "github:") &&
+		!strings.HasPrefix(arg, "git://") &&
+		!strings.HasPrefix(arg, "git+http://") &&
+		!strings.HasPrefix(arg, "git+https://") {
+		return false
+	}
+	// We expect the URL to only have 1 #, but we can check whether it
+	// has more and is invalid.
+	parts := strings.SplitN(arg, "#", 5)
+	return len(parts) == 2 && gitCommitHashRegex.MatchString(parts[1])
+}
+
+func isNpmUnpinnedDownload(cmd []string) bool {
+	subcommandIndex := -1
+	for i := 1; i < len(cmd); i++ {
+		arg := cmd[i]
+		if strings.HasPrefix(arg, "-") {
+			if i+1 < len(cmd) && npmFlagConsumesNextArg(arg, cmd[i+1]) {
+				i++
 			}
-			// validate that this is a hash
-			if gitCommitHashRegex.MatchString(s[1]) {
-				return false
-			}
+			continue
+		}
+		if strings.EqualFold(arg, "install") ||
+			strings.EqualFold(arg, "i") ||
+			strings.EqualFold(arg, "install-test") ||
+			strings.EqualFold(arg, "update") ||
+			strings.EqualFold(arg, "ci") {
+			subcommandIndex = i
+			break
 		}
 	}
-	return true
+	if subcommandIndex == -1 {
+		return true
+	}
+
+	// `npm ci` verifies all hashes from the lockfile. Anywhere else, "ci" is
+	// a registry package name rather than the subcommand.
+	if strings.EqualFold(cmd[subcommandIndex], "ci") {
+		return false
+	}
+
+	// Every package installed by an install-style subcommand must be pinned.
+	// A single registry package makes the whole command unpinned, even when
+	// another argument is a git URL pinned to a commit hash.
+	sawPackage := false
+	for i := subcommandIndex + 1; i < len(cmd); i++ {
+		arg := cmd[i]
+		if arg == "--" {
+			for _, packageArg := range cmd[i+1:] {
+				sawPackage = true
+				if !isNpmPackageArg(packageArg) {
+					return true
+				}
+			}
+			break
+		}
+		if strings.HasPrefix(arg, "-") {
+			if i+1 < len(cmd) && npmFlagConsumesNextArg(arg, cmd[i+1]) {
+				i++
+			}
+			continue
+		}
+		sawPackage = true
+		if !isNpmPackageArg(arg) {
+			return true
+		}
+	}
+	return !sawPackage
 }
 
 func isGoDownload(cmd []string) bool {

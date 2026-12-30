@@ -460,6 +460,62 @@ func Test_isNpmUnpinnedDownload(t *testing.T) {
 			want: false,
 		},
 		{
+			name: "npm ci with flags",
+			args: args{
+				cmd: []string{"npm", "ci", "--omit=dev"},
+			},
+			want: false,
+		},
+		{
+			name: "npm install ci installs the ci registry package",
+			args: args{
+				cmd: []string{"npm", "install", "ci"},
+			},
+			want: true,
+		},
+		{
+			name: "npm install with registry package and pinned git URL",
+			args: args{
+				cmd: []string{"npm", "install", "express", "git+https://github.com/org/repo#2cef47bebf60da141b78b085f3dea3b5733dcc12"},
+			},
+			want: true,
+		},
+		{
+			name: "npm install pinned git URL with separate flag value",
+			args: args{
+				cmd: []string{"npm", "install", "--registry", "https://registry.example.com", "github:o/r#2cef47bebf60da141b78b085f3dea3b5733dcc12"},
+			},
+			want: false,
+		},
+		{
+			name: "npm install pinned git URL with prefix flag value",
+			args: args{
+				cmd: []string{"npm", "install", "--prefix", "./app", "github:o/r#2cef47bebf60da141b78b085f3dea3b5733dcc12"},
+			},
+			want: false,
+		},
+		{
+			name: "npm prefix before install subcommand",
+			args: args{
+				cmd: []string{"npm", "--prefix", "./app", "install", "github:o/r#2cef47bebf60da141b78b085f3dea3b5733dcc12"},
+			},
+			want: false,
+		},
+		{
+			name: "npm install registry package after separate flag value",
+			args: args{
+				cmd: []string{"npm", "install", "--registry", "https://registry.example.com", "express"},
+			},
+			want: true,
+		},
+		{
+			name: "npm install pinned git URL with flag",
+			args: args{
+				cmd: []string{"npm", "install", "github:nodeca/js-yaml#2cef47bebf60da141b78b085f3dea3b5733dcc12", "--save-dev"},
+			},
+			want: false,
+		},
+		{
 			name: "npm install with github: prefix and valid hash",
 			args: args{
 				cmd: []string{"npm", "install", "github:nodeca/js-yaml#2cef47bebf60da141b78b085f3dea3b5733dcc12"},
