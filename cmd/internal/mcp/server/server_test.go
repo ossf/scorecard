@@ -21,6 +21,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -34,9 +35,11 @@ import (
 type fakeProvider struct {
 	result *model.Result
 	err    error
+	calls  atomic.Int32
 }
 
 func (f *fakeProvider) GetResult(_ context.Context, ref model.RepoRef, _ string) (*model.Result, error) {
+	f.calls.Add(1)
 	if f.err != nil {
 		return nil, f.err
 	}
@@ -147,6 +150,227 @@ func TestGetRepoScoreTool(t *testing.T) {
 	}
 	if len(out.Caveats) == 0 || out.Attribution == nil {
 		t.Error("expected caveats and attribution on output")
+	}
+}
+
+func TestGetRepoScoreRemediation(t *testing.T) {
+	t.Parallel()
+	cat, err := catalog.New()
+	if err != nil {
+		t.Fatalf("catalog.New: %v", err)
+	}
+
+	tests := []struct {
+		args       map[string]any
+		name       string
+		wantRemedy bool
+	}{
+		{name: "argument omitted"},
+		{name: "explicit false", args: map[string]any{"include_remediation": false}},
+		{name: "explicit true", args: map[string]any{"include_remediation": true}, wantRemedy: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			fixture := fakeResult()
+			fixture.Checks = remediationFixtureChecks()
+			p := &fakeProvider{result: fixture}
+			res := callRepoScore(t, p, tt.args)
+			out := decodeStructured[repoScoreOutput](t, res)
+			assertRepoScoreRemediation(t, res, cat, tt.wantRemedy)
+			assertRepoScoreUnchanged(t, &out, fixture)
+			if p.calls.Load() != 1 {
+				t.Errorf("provider calls = %d, want 1", p.calls.Load())
+			}
+		})
+	}
+}
+
+func remediationFixtureChecks() []model.Check {
+	return []model.Check{
+		{Name: "License", Score: 0, Reason: "zero"},
+		{Name: "Fuzzing", Score: 5, Reason: "partial"},
+		{Name: "Code-Review", Score: 9, Reason: "low"},
+		{Name: "Pinned-Dependencies", Score: 10, Reason: "perfect"},
+		{Name: "Fuzzing", Score: model.InconclusiveScore, Reason: "unknown"},
+		{Name: "Future-Check", Score: 1, Reason: "not in catalog"},
+	}
+}
+
+func callRepoScore(t *testing.T, p provider.Provider, extraArgs map[string]any) *mcp.CallToolResult {
+	t.Helper()
+	cs, done := newTestSession(t, p)
+	defer done()
+	args := map[string]any{"repo": "ossf/scorecard"}
+	for key, value := range extraArgs {
+		args[key] = value
+	}
+	res, err := cs.CallTool(context.Background(), &mcp.CallToolParams{Name: "get_repo_score", Arguments: args})
+	if err != nil {
+		t.Fatalf("CallTool: %v", err)
+	}
+	if res.IsError {
+		t.Fatalf("unexpected tool error: %v", res.Content)
+	}
+	return res
+}
+
+func assertRepoScoreRemediation(t *testing.T, res *mcp.CallToolResult, cat *catalog.Catalog, wantRemedy bool) {
+	t.Helper()
+	var raw struct {
+		Checks []struct {
+			Name        string          `json:"name"`
+			Remediation json.RawMessage `json:"remediation"`
+			Score       int             `json:"score"`
+		} `json:"checks"`
+	}
+	encoded, err := json.Marshal(res.StructuredContent)
+	if err != nil {
+		t.Fatalf("marshal structured content: %v", err)
+	}
+	if err := json.Unmarshal(encoded, &raw); err != nil {
+		t.Fatalf("unmarshal structured content: %v", err)
+	}
+	wantNames := []string{"License", "Fuzzing", "Code-Review", "Pinned-Dependencies", "Fuzzing", "Future-Check"}
+	wantScores := []int{0, 5, 9, 10, model.InconclusiveScore, 1}
+	if len(raw.Checks) != len(wantNames) {
+		t.Fatalf("checks = %d, want %d", len(raw.Checks), len(wantNames))
+	}
+	for i, check := range raw.Checks {
+		if check.Name != wantNames[i] || check.Score != wantScores[i] {
+			t.Errorf("check %d = {%q, %d}, want {%q, %d}", i, check.Name, check.Score, wantNames[i], wantScores[i])
+		}
+		wantField := wantRemedy && i < 3
+		if (len(check.Remediation) > 0) != wantField {
+			t.Errorf("check %q remediation field present = %v, want %v", check.Name, len(check.Remediation) > 0, wantField)
+		}
+		if wantField {
+			var got []string
+			if err := json.Unmarshal(check.Remediation, &got); err != nil {
+				t.Fatalf("unmarshal remediation for %q: %v", check.Name, err)
+			}
+			detail, err := cat.Explain(check.Name)
+			if err != nil || len(detail.Remediation) == 0 {
+				t.Fatalf("fixture check %q has no catalog remediation: %v", check.Name, err)
+			}
+			if !slices.Equal(got, detail.Remediation) {
+				t.Errorf("check %q remediation = %v, want catalog value %v", check.Name, got, detail.Remediation)
+			}
+		}
+	}
+}
+
+func assertRepoScoreUnchanged(t *testing.T, got *repoScoreOutput, want *model.Result) {
+	t.Helper()
+	if got.Score != want.Score || got.Repo.String() != "github.com/ossf/scorecard" ||
+		got.Commit != want.Commit || got.Date != want.Date || got.Scorecard != want.Scorecard ||
+		got.Source != want.Source || got.Attribution == nil || *got.Attribution != *want.Attribution {
+		t.Errorf("result provenance or aggregate changed: %+v", got)
+	}
+	if !slices.Contains(got.Caveats, "cached") || len(got.MissingChecks) == 0 || got.Complete {
+		t.Errorf("caveats or coverage changed: caveats=%v missing=%v complete=%v", got.Caveats, got.MissingChecks, got.Complete)
+	}
+}
+
+func TestGetRepoScoreRemediationSchema(t *testing.T) {
+	t.Parallel()
+	cs, done := newTestSession(t, &fakeProvider{result: fakeResult()})
+	defer done()
+
+	res, err := cs.ListTools(context.Background(), nil)
+	if err != nil {
+		t.Fatalf("ListTools: %v", err)
+	}
+	var tool *mcp.Tool
+	for _, candidate := range res.Tools {
+		if candidate.Name == "get_repo_score" {
+			tool = candidate
+			break
+		}
+	}
+	if tool == nil {
+		t.Fatal("get_repo_score not advertised")
+	}
+	inputJSON, err := json.Marshal(tool.InputSchema)
+	if err != nil {
+		t.Fatalf("marshal input schema: %v", err)
+	}
+	var inputSchema struct {
+		Properties map[string]json.RawMessage `json:"properties"`
+		Required   []string                   `json:"required"`
+	}
+	if err := json.Unmarshal(inputJSON, &inputSchema); err != nil {
+		t.Fatalf("unmarshal input schema: %v", err)
+	}
+	if _, ok := inputSchema.Properties["include_remediation"]; !ok {
+		t.Error("input schema is missing include_remediation")
+	}
+	if slices.Contains(inputSchema.Required, "include_remediation") {
+		t.Error("include_remediation must remain optional")
+	}
+
+	schema, err := json.Marshal(tool.OutputSchema)
+	if err != nil {
+		t.Fatalf("marshal output schema: %v", err)
+	}
+	if !strings.Contains(string(schema), `"remediation"`) {
+		t.Errorf("output schema does not describe remediation: %s", schema)
+	}
+}
+
+func TestGetRepoScoreEmptyChecksWithRemediation(t *testing.T) {
+	t.Parallel()
+	fixture := fakeResult()
+	fixture.Checks = nil
+	cs, done := newTestSession(t, &fakeProvider{result: fixture})
+	defer done()
+
+	res, err := cs.CallTool(context.Background(), &mcp.CallToolParams{
+		Name: "get_repo_score", Arguments: map[string]any{"repo": "ossf/scorecard", "include_remediation": true},
+	})
+	if err != nil {
+		t.Fatalf("CallTool: %v", err)
+	}
+	if res.IsError {
+		t.Fatalf("unexpected tool error: %v", res.Content)
+	}
+	out := decodeStructured[repoScoreOutput](t, res)
+	if len(out.Checks) != 0 {
+		t.Errorf("checks = %v, want empty", out.Checks)
+	}
+}
+
+func TestGetRepoScoreKnownCheckWithoutRemediation(t *testing.T) {
+	t.Parallel()
+	cat, err := catalog.New()
+	if err != nil {
+		t.Fatalf("catalog.New: %v", err)
+	}
+	checkName := ""
+	for _, info := range cat.List() {
+		detail, err := cat.Explain(info.Name)
+		if err == nil && len(detail.Remediation) == 0 {
+			checkName = info.Name
+			break
+		}
+	}
+	if checkName == "" {
+		t.Skip("the current catalog has remediation metadata for every known check")
+	}
+
+	fixture := fakeResult()
+	fixture.Checks = []model.Check{{Name: checkName, Score: 4, Reason: "partial"}}
+	res := callRepoScore(t, &fakeProvider{result: fixture}, map[string]any{"include_remediation": true})
+	out := decodeStructured[repoScoreOutput](t, res)
+	if len(out.Checks) != 1 || out.Checks[0].Name != checkName || out.Checks[0].Score != 4 {
+		t.Fatalf("checks = %+v, want retained check %q with score 4", out.Checks, checkName)
+	}
+	encoded, err := json.Marshal(res.StructuredContent)
+	if err != nil {
+		t.Fatalf("marshal structured content: %v", err)
+	}
+	if strings.Contains(string(encoded), `"remediation"`) {
+		t.Errorf("response should omit missing catalog guidance: %s", encoded)
 	}
 }
 
@@ -638,7 +862,7 @@ func TestToolErrors(t *testing.T) {
 		{name: "explain empty check", p: ok, tool: "explain_check", args: map[string]any{"check": ""}, want: "check is required"},
 		{name: "explain unknown check", p: ok, tool: "explain_check", args: map[string]any{"check": "No-Such-Check"}, want: "list_checks"},
 		{name: "repo score invalid repo", p: ok, tool: "get_repo_score", args: map[string]any{"repo": "bad-ref"}, want: "repo:"},
-		{name: "repo score provider error", p: failing, tool: "get_repo_score", args: map[string]any{"repo": "ossf/scorecard"}, want: "fetching results: upstream unavailable"},
+		{name: "repo score provider error", p: failing, tool: "get_repo_score", args: map[string]any{"repo": "ossf/scorecard", "include_remediation": true}, want: "fetching results: upstream unavailable"},
 		{name: "check result invalid repo", p: ok, tool: "get_check_result", args: map[string]any{"repo": "bad-ref", "check": "License"}, want: "repo:"},
 		{name: "check result empty check", p: ok, tool: "get_check_result", args: map[string]any{"repo": "ossf/scorecard", "check": ""}, want: "check is required"},
 		{name: "check result provider error", p: failing, tool: "get_check_result", args: map[string]any{"repo": "ossf/scorecard", "check": "License"}, want: "fetching results: upstream unavailable"},
