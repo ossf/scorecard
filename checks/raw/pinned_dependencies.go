@@ -188,7 +188,7 @@ func collectNpmLockfilePinning(
 }
 
 func appendNpmLockfileDependencies(
-	path string,
+	lockfilePath string,
 	verification npmLockVerification,
 	results *checker.PinningDependenciesData,
 ) {
@@ -198,7 +198,7 @@ func appendNpmLockfileDependencies(
 			Pinned: asBoolPointer(pkg.Pinned),
 			Type:   checker.DependencyUseTypeNpmLockfile,
 			Location: &checker.File{
-				Path:      path,
+				Path:      lockfilePath,
 				Type:      finding.FileTypeSource,
 				Offset:    1,
 				EndOffset: 1,

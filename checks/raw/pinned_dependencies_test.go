@@ -3009,7 +3009,7 @@ func TestCollectNpmLockfilePinning(t *testing.T) {
 	t.Parallel()
 
 	dir := t.TempDir()
-	path := filepath.Join(dir, "package-lock.json")
+	lockfilePath := filepath.Join(dir, "package-lock.json")
 	integrity := "sha512-" + base64.StdEncoding.EncodeToString(make([]byte, 64))
 	content := `{
 		"lockfileVersion": 3,
@@ -3020,7 +3020,7 @@ func TestCollectNpmLockfilePinning(t *testing.T) {
 		}
 	}`
 
-	if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
+	if err := os.WriteFile(lockfilePath, []byte(content), 0o600); err != nil {
 		t.Fatal(err)
 	}
 
@@ -3028,17 +3028,17 @@ func TestCollectNpmLockfilePinning(t *testing.T) {
 	repo := mockrepo.NewMockRepoClient(ctrl)
 	repo.EXPECT().ListFiles(gomock.Any()).DoAndReturn(
 		func(predicate func(string) (bool, error)) ([]string, error) {
-			matches, err := predicate(path)
+			matches, err := predicate(lockfilePath)
 			if err != nil {
 				return nil, err
 			}
 			if matches {
-				return []string{path}, nil
+				return []string{lockfilePath}, nil
 			}
 			return nil, nil
 		},
 	).Times(3)
-	repo.EXPECT().GetFileReader(path).DoAndReturn(func(file string) (io.ReadCloser, error) {
+	repo.EXPECT().GetFileReader(lockfilePath).DoAndReturn(func(file string) (io.ReadCloser, error) {
 		return os.Open(file)
 	})
 
@@ -3080,7 +3080,7 @@ func TestCollectNpmLockfilePinning(t *testing.T) {
 		if *dep.Pinned != pinned {
 			t.Errorf("%s: pinned = %t, want %t", *dep.Name, *dep.Pinned, pinned)
 		}
-		if dep.Type != checker.DependencyUseTypeNpmLockfile || dep.Location.Path != path {
+		if dep.Type != checker.DependencyUseTypeNpmLockfile || dep.Location.Path != lockfilePath {
 			t.Errorf("%s: unexpected type or location: %+v", *dep.Name, dep)
 		}
 	}
@@ -3089,8 +3089,8 @@ func TestCollectNpmLockfilePinning(t *testing.T) {
 func TestCollectNpmLockfilePinningMalformed(t *testing.T) {
 	t.Parallel()
 
-	path := filepath.Join(t.TempDir(), "package-lock.json")
-	if err := os.WriteFile(path, []byte(`{"lockfileVersion":3,`), 0o600); err != nil {
+	lockfilePath := filepath.Join(t.TempDir(), "package-lock.json")
+	if err := os.WriteFile(lockfilePath, []byte(`{"lockfileVersion":3,`), 0o600); err != nil {
 		t.Fatal(err)
 	}
 
@@ -3098,17 +3098,17 @@ func TestCollectNpmLockfilePinningMalformed(t *testing.T) {
 	repo := mockrepo.NewMockRepoClient(ctrl)
 	repo.EXPECT().ListFiles(gomock.Any()).DoAndReturn(
 		func(predicate func(string) (bool, error)) ([]string, error) {
-			matches, err := predicate(path)
+			matches, err := predicate(lockfilePath)
 			if err != nil {
 				return nil, err
 			}
 			if matches {
-				return []string{path}, nil
+				return []string{lockfilePath}, nil
 			}
 			return nil, nil
 		},
 	).Times(3)
-	repo.EXPECT().GetFileReader(path).DoAndReturn(func(file string) (io.ReadCloser, error) {
+	repo.EXPECT().GetFileReader(lockfilePath).DoAndReturn(func(file string) (io.ReadCloser, error) {
 		return os.Open(file)
 	})
 
@@ -3124,8 +3124,9 @@ func TestCollectNpmLockfilePinningMalformed(t *testing.T) {
 	if len(results.ProcessingErrors) != 1 {
 		t.Fatalf("got %d processing errors, want 1", len(results.ProcessingErrors))
 	}
-	if results.ProcessingErrors[0].Location.Path != path {
-		t.Errorf("error path = %q, want %q", results.ProcessingErrors[0].Location.Path, path)
+	if results.ProcessingErrors[0].Location.Path != lockfilePath {
+		t.Errorf("error path = %q, want %q",
+			results.ProcessingErrors[0].Location.Path, lockfilePath)
 	}
 }
 

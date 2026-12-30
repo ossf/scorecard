@@ -557,10 +557,9 @@ var rawDataCases = []struct {
 		check: checks.CheckPinnedDependencies,
 		probe: pinsDependencies.Probe,
 		expect: func(m *rawDataMocks) {
-			// Five passes list files: workflow pinning, Dockerfile
-			// pinning, Dockerfile downloads, shell script downloads and
-			// workflow script downloads. Applying the predicate, as a real
-			// client does, keeps the Dockerfile out of the workflow passes.
+			// Eight passes list files: five existing pinning/download passes
+			// and three npm manifest/lockfile passes. Applying the predicate
+			// keeps the Dockerfile out of unrelated passes.
 			m.repoClient.EXPECT().ListFiles(gomock.Any()).DoAndReturn(
 				func(predicate func(string) (bool, error)) ([]string, error) {
 					match, err := predicate(pinnedDockerfile)
@@ -568,7 +567,7 @@ var rawDataCases = []struct {
 						return nil, err
 					}
 					return []string{pinnedDockerfile}, nil
-				}).Times(5)
+				}).Times(8)
 			// The three non-workflow passes each read the Dockerfile.
 			m.repoClient.EXPECT().GetFileReader(pinnedDockerfile).DoAndReturn(
 				func(string) (io.ReadCloser, error) {
