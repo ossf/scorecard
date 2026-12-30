@@ -921,6 +921,46 @@ func TestIsPackagingWorkflow(t *testing.T) {
 			expected: false, // Should this be false?
 		},
 		{
+			name:     "npm trusted publishing without registry-url",
+			filename: "../testdata/.github/workflows/github-workflow-packaging-npm-trusted-publishing.yaml",
+			expected: true,
+		},
+		{
+			name:     "npm trusted publishing with top-level id-token",
+			filename: "../testdata/.github/workflows/github-workflow-packaging-npm-trusted-publishing-top-level.yaml",
+			expected: true,
+		},
+		{
+			name:     "npm trusted publishing with workspace flag before publish",
+			filename: "../testdata/.github/workflows/github-workflow-packaging-npm-trusted-publishing-workspace.yaml",
+			expected: true,
+		},
+		{
+			name:     "npm publish without registry-url or id-token",
+			filename: "../testdata/.github/workflows/github-workflow-packaging-npm-no-registry-url-no-id-token.yaml",
+			expected: false,
+		},
+		{
+			name:     "npm publish with job permissions overriding top-level id-token",
+			filename: "../testdata/.github/workflows/github-workflow-packaging-npm-job-permissions-override.yaml",
+			expected: false,
+		},
+		{
+			name:     "npm exec with publish flag is not publishing",
+			filename: "../testdata/.github/workflows/github-workflow-packaging-npm-exec-publish-flag.yaml",
+			expected: false,
+		},
+		{
+			name:     "npm trusted publishing with write-all permissions",
+			filename: "../testdata/.github/workflows/github-workflow-packaging-npm-write-all.yaml",
+			expected: true,
+		},
+		{
+			name:     "npm publish with read-all permissions",
+			filename: "../testdata/.github/workflows/github-workflow-packaging-npm-read-all.yaml",
+			expected: false,
+		},
+		{
 			name:     "maven publish",
 			filename: "../testdata/.github/workflows/github-workflow-packaging-maven.yaml",
 			expected: true,
