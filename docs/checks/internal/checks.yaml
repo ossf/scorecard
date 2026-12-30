@@ -481,7 +481,7 @@ checks:
       which are used during the build and release process of a project.
       The check also examines npm `package-lock.json` and `npm-shrinkwrap.json` files.
       When both are present in the same project directory, `npm-shrinkwrap.json` takes precedence.
-      For applicable packages, it checks whether an integrity hash has a valid SHA-1 or SHA-512
+      For applicable packages, it checks whether an integrity hash has a valid SHA-1, SHA-256, or SHA-512
       SRI format; it does not download packages or verify their contents.
 
       Registry package entries are not required to contain resolved URLs because

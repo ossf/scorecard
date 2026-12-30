@@ -15,6 +15,7 @@
 package raw
 
 import (
+	"crypto/sha256"
 	"crypto/sha512"
 	"encoding/base64"
 	"encoding/hex"
@@ -236,6 +237,8 @@ func validNpmIntegrity(value string) bool {
 		switch algorithm {
 		case "sha1":
 			expectedLen = 20
+		case "sha256":
+			expectedLen = sha256.Size
 		case "sha512":
 			expectedLen = sha512.Size
 		default:

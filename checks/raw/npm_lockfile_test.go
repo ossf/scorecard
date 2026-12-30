@@ -239,6 +239,21 @@ func TestValidNpmIntegrity(t *testing.T) {
 			want:      true,
 		},
 		{
+			name:      "valid sha256",
+			integrity: "sha256-" + strings.Repeat("A", 43) + "=",
+			want:      true,
+		},
+		{
+			name:      "short sha256 digest",
+			integrity: "sha256-" + strings.Repeat("A", 42) + "==",
+			want:      false,
+		},
+		{
+			name:      "long sha256 digest",
+			integrity: "sha256-" + strings.Repeat("A", 44),
+			want:      false,
+		},
+		{
 			name:      "valid sha512",
 			integrity: "sha512-" + strings.Repeat("A", 86) + "==",
 			want:      true,
@@ -640,5 +655,78 @@ func TestVerifyNpmLockFileLinkDoesNotHideInstalledPackage(t *testing.T) {
 		got.Packages[0].Path != "node_modules/foo" ||
 		got.Packages[0].Pinned {
 		t.Fatalf("link must not hide unpinned foo; got %+v", got)
+	}
+}
+
+func TestVerifyNpmLockFileSHA256(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name    string
+		content string
+		path    string
+	}{
+		{
+			name: "v1",
+			content: `{
+				"lockfileVersion": 1,
+				"dependencies": {
+					"fixture": {
+						"version": "1.0.0",
+						"integrity": "sha256-ZBkVpMwFEDLM0KK+t87jn6V01jp6muaBpRQmrcBX9pw="
+					}
+				}
+			}`,
+			path: "fixture",
+		},
+		{
+			name: "v2",
+			content: `{
+				"lockfileVersion": 2,
+				"packages": {
+					"": {"name": "app"},
+					"node_modules/fixture": {
+						"version": "1.0.0",
+						"integrity": "sha256-ZBkVpMwFEDLM0KK+t87jn6V01jp6muaBpRQmrcBX9pw="
+					}
+				}
+			}`,
+			path: "node_modules/fixture",
+		},
+		{
+			name: "v3",
+			content: `{
+				"lockfileVersion": 3,
+				"packages": {
+					"": {"name": "app"},
+					"node_modules/fixture": {
+						"version": "1.0.0",
+						"integrity": "sha256-ZBkVpMwFEDLM0KK+t87jn6V01jp6muaBpRQmrcBX9pw="
+					}
+				}
+			}`,
+			path: "node_modules/fixture",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			got, err := verifyNpmLockFile([]byte(tt.content))
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			if got.Applicable != 1 || len(got.Invalid) != 0 ||
+				len(got.Packages) != 1 {
+				t.Fatalf("expected one pinned package; got %+v", got)
+			}
+
+			if got.Packages[0].Path != tt.path ||
+				!got.Packages[0].Pinned {
+				t.Errorf("expected %q to be pinned; got %+v", tt.path, got)
+			}
+		})
 	}
 }
