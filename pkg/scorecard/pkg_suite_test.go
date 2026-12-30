@@ -27,6 +27,9 @@ func TestPkg(t *testing.T) {
 	if val, exists := os.LookupEnv("SKIP_GINKGO"); exists && val == "1" {
 		t.Skip()
 	}
+	if os.Getenv("TOKEN_TYPE") == "" {
+		t.Skip("e2e suite: TOKEN_TYPE is unset; run it through a make e2e-* target")
+	}
 	RegisterFailHandler(Fail)
 	RunSpecs(t, "Pkg Suite")
 }

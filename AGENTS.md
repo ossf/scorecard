@@ -5,6 +5,15 @@ process, local setup, build and test targets, and PR conventions are in
 [CONTRIBUTING.md](CONTRIBUTING.md). Follow it. This file adds only what
 CONTRIBUTING.md doesn't cover.
 
+## Running tests
+
+Run unit tests with `make unit-test`. The Ginkgo suites under `clients/`,
+`e2e/` and `pkg/scorecard/` are end-to-end tests that call live forge APIs.
+Each skips unless its environment is set: `TOKEN_TYPE` for the GitHub suites,
+`TEST_GITLAB_EXTERNAL`, `TEST_AZURE_DEVOPS_EXTERNAL`, or `RUN_GIT_E2E`. Run
+them through the `make e2e-*` targets, which set that environment and check
+for any token they need.
+
 ## Simplifying code
 
 A simplification changes the structure of code without changing what it does.
