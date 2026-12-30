@@ -102,25 +102,11 @@ type apiRelease struct {
 	Prerelease bool `json:"prerelease"`
 }
 
-type apiUser struct {
-	Login string `json:"login"`
-	ID    int64  `json:"id"`
-}
-
 type apiStatus struct {
 	Context     string `json:"context"`
 	Status      string `json:"status"`
 	Description string `json:"description"`
 	TargetURL   string `json:"target_url"`
-}
-
-type apiWebhook struct {
-	Config struct {
-		URL         string `json:"url"`
-		InsecureSSL string `json:"insecure_ssl"`
-	} `json:"config"`
-	ID     int64 `json:"id"`
-	Active bool  `json:"active"`
 }
 
 type apiActionRunsResponse struct {
