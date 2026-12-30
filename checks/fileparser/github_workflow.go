@@ -336,12 +336,20 @@ type JobMatcher struct {
 
 // JobMatcherStep is a single step that needs to be matched.
 type JobMatcherStep struct {
-	// If set, the step's 'Uses' must match this field. Checks that the action name is the same.
-	Uses string
 	// If set, the step's 'With' have the keys and values that are in this field.
 	With map[string]string
+	// If set, the step's 'With' must not have any of these key-value pairs.
+	WithNot map[string]string
+	// If set, the step's 'Uses' must match this field. Checks that the action name is the same.
+	Uses string
 	// If set, the step's 'Run' must match this field. Does a regex match using this field.
 	Run string
+	// If set alongside 'Run', splits the script into command segments and requires
+	// at least one segment matching 'Run' to not match this regex.
+	RunExclude string
+	// If set, none of these step 'With' keys may have a non-empty literal value
+	// (empty strings and dynamic '${{ ... }}' expressions remain allowed).
+	WithNotNonEmpty []string
 }
 
 // JobMatchResult represents the result of a match.
@@ -389,7 +397,7 @@ func (m *JobMatcher) matches(job *ghworkflow.Job) bool {
 		// First look for re-usable workflow calls.
 		if job.WorkflowCall != nil &&
 			job.WorkflowCall.Uses != nil &&
-			strings.HasPrefix(job.WorkflowCall.Uses.Value, stepToMatch.Uses+"@") {
+			hasActionPrefix(job.WorkflowCall.Uses.Value, stepToMatch.Uses) {
 			return true
 		}
 
@@ -407,6 +415,72 @@ func (m *JobMatcher) matches(job *ghworkflow.Job) bool {
 	return true
 }
 
+var (
+	lineContinuationRe = regexp.MustCompile(`\\(\n|\r|\r\n)`)
+	commandSplitRe     = regexp.MustCompile(`&&|\|\||[;\r\n|&]+`)
+)
+
+func hasActionPrefix(usesValue, actionName string) bool {
+	if actionName == "" {
+		return false
+	}
+	return strings.HasPrefix(strings.ToLower(usesValue), strings.ToLower(actionName)+"@")
+}
+
+func hasExcludedWith(step *ghworkflow.Step, excluded map[string]string, nonEmptyKeys []string) bool {
+	if len(excluded) == 0 && len(nonEmptyKeys) == 0 {
+		return false
+	}
+	with := getWith(step)
+	if with == nil {
+		return false
+	}
+	for keyToExclude, valToExclude := range excluded {
+		input, ok := with[keyToExclude]
+		if ok && input != nil && input.Value != nil && strings.TrimSpace(input.Value.Value) == valToExclude {
+			return true
+		}
+	}
+	for _, key := range nonEmptyKeys {
+		input, ok := with[key]
+		if !ok || input == nil || input.Value == nil {
+			continue
+		}
+		val := input.Value.Value
+		// Dynamic GitHub Actions expressions (${{ ... }}) may evaluate to empty
+		// on release runs, whereas any non-empty literal triggers bash '-n'.
+		if val != "" && !strings.Contains(val, "${{") {
+			return true
+		}
+	}
+	return false
+}
+
+func runMatches(step *ghworkflow.Step, pattern, excludePattern string) bool {
+	if pattern == "" {
+		return true
+	}
+	run := getRun(step)
+	if run == nil {
+		return false
+	}
+	withoutLineContinuations := lineContinuationRe.ReplaceAllString(run.Value, "")
+	r := regexp.MustCompile(pattern)
+	if excludePattern == "" {
+		return r.MatchString(withoutLineContinuations)
+	}
+	excludeRe := regexp.MustCompile(excludePattern)
+	for _, seg := range commandSplitRe.Split(withoutLineContinuations, -1) {
+		if strings.HasPrefix(strings.TrimSpace(seg), "#") {
+			continue
+		}
+		if r.MatchString(seg) && !excludeRe.MatchString(seg) {
+			return true
+		}
+	}
+	return false
+}
+
 // stepsMatch returns true if the fields on 'stepToMatch' match what's in 'step'.
 func stepsMatch(stepToMatch *JobMatcherStep, step *ghworkflow.Step) bool {
 	// Make sure 'uses' matches if present.
@@ -415,7 +489,7 @@ func stepsMatch(stepToMatch *JobMatcherStep, step *ghworkflow.Step) bool {
 		if uses == nil {
 			return false
 		}
-		if !strings.HasPrefix(uses.Value, stepToMatch.Uses+"@") {
+		if !hasActionPrefix(uses.Value, stepToMatch.Uses) {
 			return false
 		}
 	}
@@ -434,20 +508,12 @@ func stepsMatch(stepToMatch *JobMatcherStep, step *ghworkflow.Step) bool {
 		}
 	}
 
-	// Make sure 'run' matches if present.
-	if stepToMatch.Run != "" {
-		run := getRun(step)
-		if run == nil {
-			return false
-		}
-		withoutLineContinuations := regexp.MustCompile("\\\\(\n|\r|\r\n)").ReplaceAllString(run.Value, "")
-		r := regexp.MustCompile(stepToMatch.Run)
-		if !r.MatchString(withoutLineContinuations) {
-			return false
-		}
+	if hasExcludedWith(step, stepToMatch.WithNot, stepToMatch.WithNotNonEmpty) {
+		return false
 	}
 
-	return true
+	// Make sure 'run' matches if present.
+	return runMatches(step, stepToMatch.Run, stepToMatch.RunExclude)
 }
 
 // IsPackagingWorkflow checks for a packaging workflow.
@@ -571,6 +637,41 @@ func IsPackagingWorkflow(workflow *ghworkflow.Workflow, fp string) (JobMatchResu
 				},
 			},
 			LogText: "candidate rust publishing workflow using cargo",
+		},
+		{
+			// Rust packages via release-plz action (current org slug). https://release-plz.dev
+			// When 'command' is omitted, release-plz runs both 'release-pr' and 'release'.
+			// Exclude PR-only ('command: release-pr') and any non-empty literal dry_run input,
+			// since release-plz/action passes '--dry-run' whenever '[[ -n "${{ inputs.dry_run }}" ]]'.
+			Steps: []*JobMatcherStep{
+				{
+					Uses:            "release-plz/action",
+					WithNot:         map[string]string{"command": "release-pr"},
+					WithNotNonEmpty: []string{"dry_run"},
+				},
+			},
+			LogText: "candidate rust publishing workflow using release-plz",
+		},
+		{
+			// Rust packages via release-plz action (legacy repository slug). https://release-plz.dev
+			Steps: []*JobMatcherStep{
+				{
+					Uses:            "MarcoIeni/release-plz-action",
+					WithNot:         map[string]string{"command": "release-pr"},
+					WithNotNonEmpty: []string{"dry_run"},
+				},
+			},
+			LogText: "candidate rust publishing workflow using release-plz",
+		},
+		{
+			// Rust packages via release-plz CLI ('release-plz release', excluding '--dry-run' and 'release-pr').
+			Steps: []*JobMatcherStep{
+				{
+					Run:        `(?:^|[\s;&|"'()])release-plz\s+release(?:[\s"';&|()]|$)`,
+					RunExclude: `(?:^|[\s"'(])--dry-run(?:[\s"';&|()=]|$)`,
+				},
+			},
+			LogText: "candidate rust publishing workflow using release-plz cli",
 		},
 		{
 			// Ko container action (original spelling). https://github.com/ko-build/ko
