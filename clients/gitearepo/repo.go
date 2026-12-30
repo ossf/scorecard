@@ -128,6 +128,15 @@ func (r *Repo) Host() string {
 	return r.host
 }
 
+// Origin returns the scheme and host of the repository.
+func (r *Repo) Origin() string {
+	scheme := r.scheme
+	if scheme == "" {
+		scheme = "https"
+	}
+	return scheme + "://" + r.host
+}
+
 // String returns the repository URI.
 func (r *Repo) String() string {
 	return r.URI()

@@ -199,6 +199,9 @@ var registry = []Entry{
 		Match: matchGitea,
 		Parse: gitearepo.MakeGiteaRepo,
 		NewClient: func(ctx context.Context, repo clients.Repo, _ ClientOptions) (clients.RepoClient, error) {
+			if r, ok := repo.(*gitearepo.Repo); ok {
+				return gitearepo.CreateGiteaClient(ctx, r.Origin())
+			}
 			return gitearepo.CreateGiteaClient(ctx, repo.Host())
 		},
 		OwnsClient: func(c clients.RepoClient) bool {
