@@ -197,19 +197,29 @@ func (handler *tarballHandler) removeArchive() error {
 	return nil
 }
 
-// ensureDir creates dirpath and allows an already-existing directory, while
-// rejecting files and symbolic links.
-func ensureDir(dirpath string) error {
-	err := os.Mkdir(dirpath, 0o755)
-	if err == nil {
+// ensureDir creates dirpath and any missing parents under root, allowing
+// existing directories while rejecting files and symbolic links along the path.
+func ensureDir(root, dirpath string) error {
+	rel, err := filepath.Rel(root, dirpath)
+	if err != nil {
+		return fmt.Errorf("filepath.Rel: %w", err)
+	}
+	if rel == "." {
 		return nil
 	}
-	if errors.Is(err, os.ErrExist) {
-		if info, statErr := os.Lstat(dirpath); statErr == nil && info.IsDir() {
-			return nil
+	cur := root
+	for part := range strings.SplitSeq(rel, string(os.PathSeparator)) {
+		cur = filepath.Join(cur, part)
+		if err := os.Mkdir(cur, 0o755); err != nil {
+			if errors.Is(err, os.ErrExist) {
+				if info, statErr := os.Lstat(cur); statErr == nil && info.IsDir() {
+					continue
+				}
+			}
+			return fmt.Errorf("error during os.Mkdir: %w", err)
 		}
 	}
-	return fmt.Errorf("error during os.Mkdir: %w", err)
+	return nil
 }
 
 //nolint:gocognit
@@ -243,7 +253,7 @@ func (handler *tarballHandler) extractTarball() error {
 				continue
 			}
 
-			if err := ensureDir(dirpath); err != nil {
+			if err := ensureDir(filepath.Clean(handler.tempDir), dirpath); err != nil {
 				return err
 			}
 		case tar.TypeReg:
@@ -255,10 +265,8 @@ func (handler *tarballHandler) extractTarball() error {
 				return err
 			}
 
-			if dir := filepath.Dir(filenamepath); dir != filepath.Clean(handler.tempDir) {
-				if err := ensureDir(dir); err != nil {
-					return err
-				}
+			if err := ensureDir(filepath.Clean(handler.tempDir), filepath.Dir(filenamepath)); err != nil {
+				return err
 			}
 			outFile, err := os.Create(filenamepath)
 			if err != nil {

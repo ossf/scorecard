@@ -443,6 +443,29 @@ func TestExtractTarballExistingDir(t *testing.T) {
 			},
 			wantErr: os.ErrExist,
 		},
+		{
+			name: "regular file blocks nested directory entry",
+			entries: []tarTestEntry{
+				{name: "repo/foo", typeflag: tar.TypeReg, body: "file\n"},
+				{name: "repo/foo/sub/", typeflag: tar.TypeDir},
+			},
+			wantErr: os.ErrExist,
+		},
+		{
+			name: "nested missing parent chain for file",
+			entries: []tarTestEntry{
+				{name: "repo/a/b/file.txt", typeflag: tar.TypeReg, body: "nested\n"},
+			},
+			want: map[string]string{"a/b/file.txt": "nested\n"},
+		},
+		{
+			name: "nested missing parent chain for directory",
+			entries: []tarTestEntry{
+				{name: "repo/c/d/", typeflag: tar.TypeDir},
+				{name: "repo/c/d/file.txt", typeflag: tar.TypeReg, body: "dirnested\n"},
+			},
+			want: map[string]string{"c/d/file.txt": "dirnested\n"},
+		},
 	}
 
 	for _, tt := range tests {
@@ -491,6 +514,14 @@ func TestExtractTarballSymlinkBlocksDir(t *testing.T) {
 		{
 			name:    "regular file parent",
 			entries: []tarTestEntry{{name: "repo/link/evil.txt", typeflag: tar.TypeReg, body: "x\n"}},
+		},
+		{
+			name:    "symlinked ancestor directory entry",
+			entries: []tarTestEntry{{name: "repo/link/sub/", typeflag: tar.TypeDir}},
+		},
+		{
+			name:    "symlinked ancestor file parent",
+			entries: []tarTestEntry{{name: "repo/link/sub/evil.txt", typeflag: tar.TypeReg, body: "x\n"}},
 		},
 	}
 	for _, tt := range tests {
