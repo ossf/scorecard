@@ -356,8 +356,9 @@ The probes SHALL apply these thresholds and rules:
 - `hasRecentCommits`, `issueActivityByProjectMember`, and `createdRecently`
   SHALL look back 90 days.
 - `contributorsFromOrgOrCompany` SHALL count only contributors with at
-  least 5 contributions and emit one `True` finding per organization or
-  company.
+  least 5 contributions and emit one `True` finding per matched organization
+  or company in a maximum one-to-one matching between qualifying contributors
+  and distinct organizations or companies.
 - `codeApproved` SHALL skip approved changesets authored by bots, return
   `False` when any remaining changeset is unapproved, and return
   `NotApplicable` when no changesets exist or none were authored by humans.
