@@ -15,6 +15,8 @@
 package gitlabrepo
 
 import (
+	"archive/tar"
+	"compress/gzip"
 	"errors"
 	"fmt"
 	"io"
@@ -455,5 +457,175 @@ func TestSetupCILintFailure(t *testing.T) {
 func statusHandler(status int) http.HandlerFunc {
 	return func(w http.ResponseWriter, _ *http.Request) {
 		http.Error(w, `{"message":"`+http.StatusText(status)+`"}`, status)
+	}
+}
+
+type tarTestEntry struct {
+	name     string
+	body     string
+	typeflag byte
+}
+
+func writeTestTarball(t *testing.T, entries []tarTestEntry) string {
+	t.Helper()
+	archivePath := filepath.Join(t.TempDir(), "test.tar.gz")
+	f, err := os.Create(archivePath)
+	if err != nil {
+		t.Fatalf("create archive: %v", err)
+	}
+	gz := gzip.NewWriter(f)
+	tw := tar.NewWriter(gz)
+	for _, e := range entries {
+		hdr := &tar.Header{
+			Name:     e.name,
+			Typeflag: e.typeflag,
+			Mode:     0o755,
+			Size:     int64(len(e.body)),
+		}
+		if e.typeflag == tar.TypeReg {
+			hdr.Mode = 0o644
+		}
+		if err := tw.WriteHeader(hdr); err != nil {
+			t.Fatalf("write header %s: %v", e.name, err)
+		}
+		if e.typeflag == tar.TypeReg && len(e.body) > 0 {
+			if _, err := tw.Write([]byte(e.body)); err != nil {
+				t.Fatalf("write body %s: %v", e.name, err)
+			}
+		}
+	}
+	if err := tw.Close(); err != nil {
+		t.Fatalf("close tar: %v", err)
+	}
+	if err := gz.Close(); err != nil {
+		t.Fatalf("close gzip: %v", err)
+	}
+	if err := f.Close(); err != nil {
+		t.Fatalf("close archive: %v", err)
+	}
+	return archivePath
+}
+
+func TestExtractTarballExistingDir(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		wantErr error
+		want    map[string]string
+		name    string
+		entries []tarTestEntry
+	}{
+		{
+			name: "duplicate directory entry",
+			entries: []tarTestEntry{
+				{name: "repo/dir/", typeflag: tar.TypeDir},
+				{name: "repo/dir/a.txt", typeflag: tar.TypeReg, body: "a\n"},
+				{name: "repo/dir/", typeflag: tar.TypeDir},
+				{name: "repo/dir/b.txt", typeflag: tar.TypeReg, body: "b\n"},
+			},
+			want: map[string]string{"dir/a.txt": "a\n", "dir/b.txt": "b\n"},
+		},
+		{
+			name: "case-colliding directory entries",
+			entries: []tarTestEntry{
+				{name: "repo/Dumps/", typeflag: tar.TypeDir},
+				{name: "repo/Dumps/a.txt", typeflag: tar.TypeReg, body: "a\n"},
+				{name: "repo/dumps/", typeflag: tar.TypeDir},
+				{name: "repo/dumps/b.txt", typeflag: tar.TypeReg, body: "b\n"},
+			},
+			want: map[string]string{"Dumps/a.txt": "a\n", "dumps/b.txt": "b\n"},
+		},
+		{
+			name: "regular file blocks directory entry",
+			entries: []tarTestEntry{
+				{name: "repo/foo", typeflag: tar.TypeReg, body: "file\n"},
+				{name: "repo/foo/", typeflag: tar.TypeDir},
+			},
+			wantErr: os.ErrExist,
+		},
+		{
+			name: "regular file blocks file parent",
+			entries: []tarTestEntry{
+				{name: "repo/foo", typeflag: tar.TypeReg, body: "file\n"},
+				{name: "repo/foo/bar.txt", typeflag: tar.TypeReg, body: "bar\n"},
+			},
+			wantErr: os.ErrExist,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			h := tarballHandler{
+				tempDir:     t.TempDir(),
+				tempTarFile: writeTestTarball(t, tt.entries),
+				once:        new(sync.Once),
+			}
+			h.once.Do(func() {})
+
+			err := h.extractTarball()
+			if tt.wantErr != nil {
+				if !errors.Is(err, tt.wantErr) {
+					t.Fatalf("extractTarball() error = %v, want %v", err, tt.wantErr)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("extractTarball() unexpected error: %v", err)
+			}
+			for rel, wantBody := range tt.want {
+				got, err := os.ReadFile(filepath.Join(h.tempDir, filepath.FromSlash(rel)))
+				if err != nil {
+					t.Fatalf("read %s: %v", rel, err)
+				}
+				if string(got) != wantBody {
+					t.Errorf("%s = %q, want %q", rel, got, wantBody)
+				}
+			}
+		})
+	}
+}
+
+func TestExtractTarballSymlinkBlocksDir(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name    string
+		entries []tarTestEntry
+	}{
+		{
+			name:    "directory entry",
+			entries: []tarTestEntry{{name: "repo/link/", typeflag: tar.TypeDir}},
+		},
+		{
+			name:    "regular file parent",
+			entries: []tarTestEntry{{name: "repo/link/evil.txt", typeflag: tar.TypeReg, body: "x\n"}},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			tempDir := t.TempDir()
+			outsideDir := t.TempDir()
+			linkPath := filepath.Join(tempDir, "link")
+			if err := os.Symlink(outsideDir, linkPath); err != nil {
+				t.Skipf("symlink unavailable: %v", err)
+			}
+			h := tarballHandler{
+				tempDir:     tempDir,
+				tempTarFile: writeTestTarball(t, tt.entries),
+				once:        new(sync.Once),
+			}
+			h.once.Do(func() {})
+
+			if err := h.extractTarball(); !errors.Is(err, os.ErrExist) {
+				t.Fatalf("extractTarball() error = %v, want %v", err, os.ErrExist)
+			}
+			entries, err := os.ReadDir(outsideDir)
+			if err != nil {
+				t.Fatalf("read outside dir: %v", err)
+			}
+			if len(entries) != 0 {
+				t.Fatalf("outside dir modified: %v", entries)
+			}
+		})
 	}
 }
