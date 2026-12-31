@@ -44,7 +44,3 @@ ecosystem:
     - scala
     - swift
     - typescript
-  clients:
-    - github
-    - gitlab
-    - localdir

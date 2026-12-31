@@ -23,7 +23,6 @@ type Remediation struct {
 
 type Ecosystem struct {
 	Languages []string `yaml:"languages"`
-	Clients   []string `yaml:"clients"`
 }
 
 type Probe struct {

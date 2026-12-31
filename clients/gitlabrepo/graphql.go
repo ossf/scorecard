@@ -35,6 +35,9 @@ type graphqlHandler struct {
 	graphClient *graphql.Client
 	ctx         context.Context
 	repourl     *Repo
+	// baseURL is the GitLab instance GraphQL requests go to. Empty means
+	// https:// and the repository's host.
+	baseURL string
 }
 
 func (handler *graphqlHandler) init(ctx context.Context, repourl *Repo) {
@@ -50,7 +53,11 @@ func (handler *graphqlHandler) init(ctx context.Context, repourl *Repo) {
 		// redirect to another host.
 		handler.client.Transport = redirectguard.New(handler.client.Transport)
 	}
-	handler.graphClient = graphql.NewClient(fmt.Sprintf("https://%s/api/graphql", repourl.Host()), handler.client)
+	base := handler.baseURL
+	if base == "" {
+		base = "https://" + repourl.Host()
+	}
+	handler.graphClient = graphql.NewClient(base+"/api/graphql", handler.client)
 }
 
 type graphqlData struct {

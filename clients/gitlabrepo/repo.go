@@ -19,12 +19,9 @@ package gitlabrepo
 import (
 	"errors"
 	"fmt"
-	"net/http"
 	"net/url"
 	"os"
 	"strings"
-
-	gitlab "gitlab.com/gitlab-org/api/client-go"
 
 	"github.com/ossf/scorecard/v5/clients"
 	sce "github.com/ossf/scorecard/v5/errors"
@@ -38,7 +35,27 @@ type Repo struct {
 	projectID     string
 	defaultBranch string
 	commitSHA     string
-	metadata      []string
+	// pinnedSHA is the commit HEAD resolved to when the client was
+	// initialized for HEAD. Files and commits are read at it; commitSHA
+	// stays HEAD so HEAD-only operations remain available.
+	pinnedSHA string
+	metadata  []string
+}
+
+// fileRef is the commit files and commits are read at: the pinned commit
+// when the client was initialized for HEAD and HEAD resolved, otherwise
+// commitSHA.
+func (r *Repo) fileRef() string {
+	if r.pinnedSHA != "" {
+		return r.pinnedSHA
+	}
+	return r.commitSHA
+}
+
+// noCommits reports whether HEAD resolved to no commit when the client was
+// initialized for HEAD, as it does in a project with no commits.
+func (r *Repo) noCommits() bool {
+	return strings.EqualFold(r.commitSHA, clients.HeadSHA) && r.pinnedSHA == ""
 }
 
 var errInvalidGitlabRepoURL = errors.New("repo is not a gitlab repo")
@@ -95,6 +112,33 @@ func (r *Repo) parse(input string) error {
 	return nil
 }
 
+// configuredHost returns the host named by GL_HOST, and that host with any
+// path prefix GL_HOST carries.
+func configuredHost() (host, hostWithPath string, ok bool) {
+	h := os.Getenv("GL_HOST")
+	if h == "" {
+		return "", "", false
+	}
+	u, err := url.Parse(withDefaultScheme(h))
+	if err != nil || u.Host == "" {
+		return "", "", false
+	}
+	return u.Host, u.Host + strings.TrimRight(u.Path, "/"), true
+}
+
+// IsConfiguredHost reports whether host is the host named by GL_HOST.
+func IsConfiguredHost(host string) bool {
+	h, _, ok := configuredHost()
+	return ok && strings.EqualFold(h, host)
+}
+
+// isConfiguredRepoHost reports whether a parsed repository host, which
+// includes any GL_HOST path prefix, is the GL_HOST instance.
+func isConfiguredRepoHost(repoHost string) bool {
+	_, hp, ok := configuredHost()
+	return ok && strings.EqualFold(hp, repoHost)
+}
+
 // Allow skipping scheme for ease-of-use, default to https.
 func withDefaultScheme(uri string) string {
 	if strings.Contains(uri, "://") {
@@ -123,44 +167,19 @@ func (r *Repo) IsValid() error {
 		return sce.WithMessage(sce.ErrInvalidURL, "expected full project url: "+r.URI())
 	}
 
-	// GitLab is only reached over https; an http URL would also let a
-	// caller point the instance check below at a plaintext service.
+	// GitLab is only reached over https.
 	if r.scheme != "https" {
 		return sce.WithMessage(sce.ErrInvalidURL, "gitlab repo must use https: "+r.URI())
 	}
 
-	if strings.Contains(r.host, "gitlab.") {
+	if strings.Contains(r.host, "gitlab.") || isConfiguredRepoHost(r.host) {
 		return nil
 	}
 
-	if strings.EqualFold(r.host, "github.com") {
-		return fmt.Errorf("%w: %s", errInvalidGitlabRepoURL, r.host)
-	}
-
-	// intentionally pass empty token
-	// "When accessed without authentication, only public projects with simple fields are returned."
-	// https://docs.gitlab.com/ee/api/projects.html#list-all-projects
-	baseURL := fmt.Sprintf("%s://%s", r.scheme, r.host)
-	client, err := gitlab.NewClient("", gitlab.WithBaseURL(baseURL))
-	if err != nil {
-		return sce.WithMessage(err,
-			fmt.Sprintf("couldn't create gitlab client for %s", r.host),
-		)
-	}
-
-	_, resp, err := client.Projects.ListProjects(&gitlab.ListProjectsOptions{})
-	if resp == nil || resp.StatusCode != http.StatusOK {
-		return sce.WithMessage(sce.ErrRepoUnreachable,
-			fmt.Sprintf("couldn't reach gitlab instance at %s: %v", r.host, err),
-		)
-	}
-	if err != nil {
-		return sce.WithMessage(err,
-			fmt.Sprintf("error when connecting to gitlab instance at %s", r.host),
-		)
-	}
-
-	return nil
+	// Other hosts are not probed: a self-hosted instance whose host
+	// doesn't contain "gitlab." is named with GL_HOST.
+	return fmt.Errorf("%w: %s; set GL_HOST to scan a self-hosted GitLab instance",
+		errInvalidGitlabRepoURL, r.host)
 }
 
 func (r *Repo) AppendMetadata(metadata ...string) {

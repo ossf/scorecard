@@ -14,6 +14,8 @@
 
 # This is the source of truth for all check descriptions and remediation steps.
 # Run `cd checks/main && go run /main` to generate `checks.json` and `checks.md`.
+# Each check's `repos:` line is generated from internal/checksupport by
+# `make generate-docs`; edit the declarations there instead.
 checks:
   Maintained:
     risk: High
@@ -575,7 +577,7 @@ checks:
   SBOM:
     risk: Medium
     short: Determines if the project maintains a Software Bill of Materials.
-    repos: GitHub, Gitlab
+    repos: GitHub, GitLab
     tags: supply-chain, security, vulnerabilities, dependencies, SBOM
     description: |
       Risk: `Medium` (possible inaccurate reporting of dependencies/vulnerabilities)
