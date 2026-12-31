@@ -404,7 +404,7 @@ If the project doesn't use automated packaging we can detect, the outcome is neg
 
 **Motivation**: Pinned dependencies ensure that checking and deployment are all done with the same software, reducing deployment risks, simplifying debugging, and enabling reproducibility. They can help mitigate compromised dependencies from undermining the security of the project (in the case where you've evaluated the pinned dependency, you are confident it's not compromised, and a later version is released that is compromised).
 
-**Implementation**: The probe works by looking for unpinned dependencies in Dockerfiles, shell scripts, and GitHub workflows which are used during the build and release process of a project. Special considerations for Go modules treat full semantic versions as pinned due to how the Go tool verifies downloaded content against the hashes when anyone first downloaded the module.
+**Implementation**: The probe works by looking for unpinned dependencies in Dockerfiles, shell scripts, GitHub workflows, and the metadata files of GitHub actions defined in the repository, which are used during the build and release process of a project. Special considerations for Go modules treat full semantic versions as pinned due to how the Go tool verifies downloaded content against the hashes when anyone first downloaded the module.
 
 **Outcomes**: For supported ecosystem, the probe returns OutcomeTrue per pinned dependency.
 For supported ecosystem, the probe returns OutcomeFalse per unpinned dependency.

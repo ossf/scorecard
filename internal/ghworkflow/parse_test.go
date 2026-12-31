@@ -207,3 +207,66 @@ func TestErrorString(t *testing.T) {
 		t.Errorf("Error() = %q, want %q", got, want)
 	}
 }
+
+func TestParseAction(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		want    *Action
+		name    string
+		content string
+		wantErr bool
+	}{
+		{
+			name: "composite action",
+			content: `name: build
+runs:
+  using: composite
+  steps:
+    - run: make
+      shell: bash
+    - uses: owner/first@v1
+    - name: second
+      uses: "owner/second@v2"
+`,
+			want: &Action{Uses: []*String{str("owner/first@v1", 7, 13), str("owner/second@v2", 9, 13)}},
+		},
+		{
+			name:    "docker action",
+			content: "runs:\n  using: docker\n  image: docker://alpine:3.8\n",
+			want:    &Action{Image: str("docker://alpine:3.8", 3, 10)},
+		},
+		{
+			name:    "JavaScript action",
+			content: "runs:\n  using: node24\n  main: index.js\n",
+			want:    &Action{},
+		},
+		{
+			name:    "alias",
+			content: "runs:\n  steps:\n    - uses: &a owner/first@v1\n    - uses: *a\n",
+			want:    &Action{Uses: []*String{str("owner/first@v1", 3, 13), str("owner/first@v1", 3, 13)}},
+		},
+		{
+			name:    "uses without a value",
+			content: "runs:\n  steps:\n    - uses:\n    -\n",
+			want:    &Action{},
+		},
+		{name: "empty file", content: "", want: &Action{}},
+		{name: "only comments", content: "# comment\n", want: &Action{}},
+		{name: "invalid YAML", content: "runs: [", wantErr: true},
+		{name: "runs is not a mapping", content: "runs: hello\n", wantErr: true},
+		{name: "uses is not a scalar", content: "runs:\n  steps:\n    - uses: [a]\n", wantErr: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			got, err := ParseAction([]byte(tt.content))
+			if (err != nil) != tt.wantErr {
+				t.Fatalf("ParseAction() error = %v, wantErr %v", err, tt.wantErr)
+			}
+			if diff := cmp.Diff(tt.want, got); diff != "" {
+				t.Errorf("mismatch (-want +got):\n%s", diff)
+			}
+		})
+	}
+}

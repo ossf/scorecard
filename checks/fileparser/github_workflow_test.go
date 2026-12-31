@@ -212,6 +212,30 @@ func TestIsWorkflowFile(t *testing.T) {
 	}
 }
 
+func TestIsActionMetadataFile(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		pathfn string
+		want   bool
+	}{
+		{pathfn: "action.yml", want: true},
+		{pathfn: "action.yaml", want: true},
+		{pathfn: ".github/actions/build/action.yml", want: true},
+		{pathfn: "action.yhtml", want: false},
+		{pathfn: "Action.yml", want: false},
+		{pathfn: "my-action.yml", want: false},
+		{pathfn: "action.yml/README.md", want: false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.pathfn, func(t *testing.T) {
+			t.Parallel()
+			if got := IsActionMetadataFile(tt.pathfn); got != tt.want {
+				t.Errorf("IsActionMetadataFile(%q) = %v, want %v", tt.pathfn, got, tt.want)
+			}
+		})
+	}
+}
+
 func TestIsGitHubOwnedAction(t *testing.T) {
 	t.Parallel()
 	type args struct {

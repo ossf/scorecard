@@ -156,14 +156,16 @@ parsed, the finding MUST be emitted without a patch.
 
 ### Requirement: GitHub Actions Pinning Suggestion
 
-For each unpinned GitHub Action dependency, the system SHALL attach the
-remediation text `update your workflow using
+For each unpinned GitHub Action dependency in a workflow file, the system
+SHALL attach the remediation text `update your workflow using
 https://app.stepsecurity.io/secureworkflow/<owner>/<repo>/<workflow>/<branch>?enable=pin`
 and the equivalent markdown link, where `<workflow>` is the workflow path
 with `.github/workflows/` removed and `<branch>` is the default branch.
 When the default branch or the `<owner>/<repo>` cannot be determined (the
 repository URI does not have exactly three `/`-separated parts), the
-dependency MUST receive no suggestion.
+dependency MUST receive no suggestion. The link takes the name of a workflow
+file, so an unpinned dependency in an action metadata file receives no
+suggestion either.
 
 #### Scenario: Unpinned action
 

@@ -709,13 +709,20 @@ var validateGitHubWorkflowIsFreeOfInsecureDownloads fileparser.DoWhileTrueOnFile
 	return true, nil
 }
 
-// Check pinning of github actions in workflows.
+// Check pinning of github actions in workflows and in the repository's own actions.
 func collectGitHubActionsWorkflowPinning(c *checker.CheckRequest, r *checker.PinningDependenciesData) error {
 	cache := &immutableReleaseCache{results: map[immutableReleaseCacheKey]bool{}}
 	err := fileparser.OnMatchingFileContentDo(c.RepoClient, fileparser.PathMatcher{
 		Pattern:       ".github/workflows/*",
 		CaseSensitive: true,
 	}, validateGitHubActionWorkflow, r, c, cache)
+	if err != nil {
+		return err
+	}
+	err = fileparser.OnMatchingFileContentDo(c.RepoClient, fileparser.PathMatcher{
+		Pattern:       "action.y*ml",
+		CaseSensitive: true,
+	}, validateGitHubActionMetadata, r, c, cache)
 	if err != nil {
 		return err
 	}
@@ -729,7 +736,8 @@ func collectGitHubActionsWorkflowPinning(c *checker.CheckRequest, r *checker.Pin
 func applyWorkflowPinningRemediations(rm *remediation.RemediationMetadata, d []checker.Dependency) {
 	for i := range d {
 		rr := &d[i]
-		if rr.Type == checker.DependencyUseTypeGHAction && !*rr.Pinned {
+		// The remediation is a link that takes the name of a workflow file.
+		if rr.Type == checker.DependencyUseTypeGHAction && !*rr.Pinned && fileparser.IsWorkflowFile(rr.Location.Path) {
 			remediate := rm.CreateWorkflowPinningRemediation(rr.Location.Path)
 			rr.Remediation = remediate
 		}
@@ -836,6 +844,57 @@ var validateGitHubActionWorkflow fileparser.DoWhileTrueOnFileContent = func(
 			dep := newGHActionDependency(c, cache, execAction.Uses.Value, pathfn, execAction.Uses.Pos.Line)
 			pdata.Dependencies = append(pdata.Dependencies, dep)
 		}
+	}
+
+	return true, nil
+}
+
+// validateGitHubActionMetadata checks if an action metadata file refers to unpinned actions or Docker images.
+// Returns true if the check should continue executing after this file.
+var validateGitHubActionMetadata fileparser.DoWhileTrueOnFileContent = func(
+	pathfn string,
+	content []byte,
+	args ...interface{},
+) (bool, error) {
+	if !fileparser.IsActionMetadataFile(pathfn) || fileIsInVendorDir(pathfn) {
+		return true, nil
+	}
+
+	if len(args) != 3 {
+		return false, fmt.Errorf(
+			"validateGitHubActionMetadata requires exactly 3 arguments: got %v: %w", len(args), errInvalidArgLength)
+	}
+	pdata := dataAsPinnedDependenciesPointer(args[0])
+	c, ok := args[1].(*checker.CheckRequest)
+	if !ok {
+		return false, sce.WithMessage(sce.ErrScorecardInternal, "expected *checker.CheckRequest for arg 1")
+	}
+	cache, ok := args[2].(*immutableReleaseCache)
+	if !ok {
+		return false, sce.WithMessage(sce.ErrScorecardInternal, "expected *immutableReleaseCache for arg 2")
+	}
+
+	action, err := ghworkflow.ParseAction(content)
+	if err != nil {
+		// The name isn't reserved for GitHub actions, so the file may be something else.
+		if c.Dlogger != nil {
+			c.Dlogger.Debug(&checker.LogMessage{
+				Text: fmt.Sprintf("skipping %s: %v", pathfn, err),
+			})
+		}
+		return true, nil
+	}
+
+	uses := action.Uses
+	// Any other image value is a Dockerfile in the repository.
+	if action.Image != nil && strings.HasPrefix(action.Image.Value, "docker://") {
+		uses = append(uses, action.Image)
+	}
+	for _, u := range uses {
+		if u.Value == "" || isSameRepositoryReference(u.Value) {
+			continue
+		}
+		pdata.Dependencies = append(pdata.Dependencies, newGHActionDependency(c, cache, u.Value, pathfn, u.Pos.Line))
 	}
 
 	return true, nil
