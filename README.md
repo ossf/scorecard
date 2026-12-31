@@ -401,16 +401,17 @@ Check scores:
 
 ###### Docker
 
-The `GITHUB_AUTH_TOKEN` has to be set to a valid [token](#Authentication)
+Set `GITHUB_AUTH_TOKEN` in your shell as described in [Authentication](#authentication).
+Both commands below use `-e GITHUB_AUTH_TOKEN` to pass its value to the container.
 
 ```shell
-docker run -e GITHUB_AUTH_TOKEN=token ghcr.io/ossf/scorecard:latest --show-details --repo=https://github.com/ossf/scorecard
+docker run -e GITHUB_AUTH_TOKEN ghcr.io/ossf/scorecard:latest --show-details --repo=https://github.com/ossf/scorecard
 ```
 
 To use a specific scorecard version (e.g., v3.2.1), run:
 
 ```shell
-docker run -e GITHUB_AUTH_TOKEN=token ghcr.io/ossf/scorecard:v3.2.1 --show-details --repo=https://github.com/ossf/scorecard
+docker run -e GITHUB_AUTH_TOKEN ghcr.io/ossf/scorecard:v3.2.1 --show-details --repo=https://github.com/ossf/scorecard
 ```
 
 ##### Showing Detailed Results
