@@ -80,6 +80,28 @@ the collecting check to fail with an error.
 - **WHEN** the Dangerous-Workflow raw data is collected
 - **THEN** the collection fails with a workflow parse error
 
+### Requirement: GitHub Action Metadata Files
+
+The Pinned-Dependencies collector SHALL read every file named `action.yml` or
+`action.yaml` outside `vendor` and `third_party` directories, and report the
+`uses:` value of each composite action step and a `docker://` image in
+`runs.image` as GitHub Action dependencies. References to actions in the same
+repository SHALL NOT be reported. `run:` steps of composite actions are not
+analyzed. A file that cannot be parsed as action metadata SHALL be skipped.
+
+#### Scenario: Unpinned action in a composite action
+
+- **GIVEN** a file `.github/actions/build/action.yml` with a step that uses
+  `azure/setup-helm@v3`
+- **WHEN** the Pinned-Dependencies raw data is collected
+- **THEN** `azure/setup-helm@v3` is reported as an unpinned GitHub Action
+
+#### Scenario: Unrelated file named action.yml
+
+- **GIVEN** a file `config/action.yml` that is not action metadata
+- **WHEN** the Pinned-Dependencies raw data is collected
+- **THEN** the file is skipped and the collection continues
+
 ### Requirement: Commit and Issue Windows
 
 The system SHALL analyze the most recent commits on the default branch,

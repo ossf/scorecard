@@ -313,6 +313,18 @@ func IsWorkflowFile(pathfn string) bool {
 	}
 }
 
+// IsActionMetadataFile returns true if this is the metadata file of a GitHub action.
+func IsActionMetadataFile(pathfn string) bool {
+	// From https://docs.github.com/en/actions/reference/workflows-and-actions/metadata-syntax:
+	// "The metadata filename must be either action.yml or action.yaml."
+	switch path.Base(pathfn) {
+	case "action.yml", "action.yaml":
+		return true
+	default:
+		return false
+	}
+}
+
 // IsGithubWorkflowFileCb determines if a file is a workflow
 // as a callback to use for repo client's ListFiles() API.
 func IsGithubWorkflowFileCb(pathfn string) (bool, error) {

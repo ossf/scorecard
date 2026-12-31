@@ -16,9 +16,11 @@ package raw
 
 import (
 	"io"
+	"maps"
 	"os"
 	"path"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -2391,7 +2393,7 @@ func TestCollectGitHubActionsWorkflowPinning(t *testing.T) {
 			mockRepoClient.EXPECT().URI().Return("github.com/ossf/scorecard").AnyTimes()
 			mockRepoClient.EXPECT().GetFileReader(gomock.Any()).DoAndReturn(func(file string) (io.ReadCloser, error) {
 				return os.Open(filepath.Join("testdata", file))
-			})
+			}).AnyTimes()
 			// workflow-not-pinned.yaml references github/codeql-action/analyze@v1,
 			// an unpinned tag, which triggers an immutable-release lookup.
 			if tt.filename == ".github/workflows/workflow-not-pinned.yaml" {
@@ -2419,6 +2421,113 @@ func TestCollectGitHubActionsWorkflowPinning(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestCollectGitHubActionMetadataPinning(t *testing.T) {
+	t.Parallel()
+
+	const (
+		pinnedSHA    = "2541b1294d2704b0964813337f33b291d3f8596b"
+		pinnedDigest = "sha256:45b23dee08af5e43a7fea6c4cf9c25ccf269ee113168c19722f87876677c5cb2"
+	)
+	files := map[string]string{
+		".github/workflows/ci.yml": `on: push
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: azure/setup-helm@v3
+      - uses: ./.github/actions/composite
+`,
+		".github/actions/composite/action.yml": `runs:
+  using: composite
+  steps:
+    - run: make
+      shell: bash
+    - uses: azure/setup-helm@v3
+    - uses: azure/setup-helm@` + pinnedSHA + `
+    - uses: owner/immutable@v1
+    - uses: ./.github/actions/docker
+    - uses: $/.github/actions/docker
+    - uses: ""
+`,
+		".github/actions/docker/action.yaml":       "runs:\n  using: docker\n  image: docker://alpine:3.8\n",
+		".github/actions/docker-pinned/action.yml": "runs:\n  using: docker\n  image: docker://alpine@" + pinnedDigest + "\n",
+		".github/actions/docker-local/action.yml":  "runs:\n  using: docker\n  image: Dockerfile\n",
+		"config/action.yml":                        "runs: hello\n",
+		"vendor/owner/action/action.yml":           "runs:\n  steps:\n    - uses: owner/vendored@v1\n",
+		"pkg/testdata/action.yml":                  "runs:\n  steps:\n    - uses: owner/testdata@v1\n",
+		".github/workflows/action.yml":             "on: push\njobs:\n  a:\n    uses: owner/repo/.github/workflows/w.yml@v1\n",
+		"action.yml":                               "runs:\n  steps:\n    - uses: owner/root@v1\n",
+	}
+	names := slices.Sorted(maps.Keys(files))
+
+	ctrl := gomock.NewController(t)
+	mockRepoClient := mockrepo.NewMockRepoClient(ctrl)
+	mockRepoClient.EXPECT().ListFiles(gomock.Any()).DoAndReturn(
+		func(predicate func(string) (bool, error)) ([]string, error) {
+			var matched []string
+			for _, name := range names {
+				ok, err := predicate(name)
+				if err != nil {
+					return nil, err
+				}
+				if ok {
+					matched = append(matched, name)
+				}
+			}
+			return matched, nil
+		}).AnyTimes()
+	mockRepoClient.EXPECT().GetDefaultBranchName().Return("main", nil).AnyTimes()
+	mockRepoClient.EXPECT().URI().Return("github.com/ossf/scorecard").AnyTimes()
+	mockRepoClient.EXPECT().GetFileReader(gomock.Any()).DoAndReturn(func(file string) (io.ReadCloser, error) {
+		return io.NopCloser(strings.NewReader(files[file])), nil
+	}).AnyTimes()
+	// Each release is looked up once, even if a workflow and an action both use it.
+	for _, release := range [][3]string{
+		{"azure", "setup-helm", "v3"}, {"owner", "repo", "v1"}, {"owner", "root", "v1"},
+	} {
+		mockRepoClient.EXPECT().IsReleaseImmutable(release[0], release[1], release[2]).Return(false, nil)
+	}
+	mockRepoClient.EXPECT().IsReleaseImmutable("owner", "immutable", "v1").Return(true, nil)
+
+	dl := scut.TestDetailLogger{}
+	var r checker.PinningDependenciesData
+	err := collectGitHubActionsWorkflowPinning(&checker.CheckRequest{RepoClient: mockRepoClient, Dlogger: &dl}, &r)
+	if err != nil {
+		t.Fatalf("collectGitHubActionsWorkflowPinning: %v", err)
+	}
+
+	type dependency struct {
+		Path, Uses  string
+		Line        uint
+		Pinned      bool
+		Remediation bool
+	}
+	var got []dependency
+	for _, d := range r.Dependencies {
+		got = append(got, dependency{
+			Path:        d.Location.Path,
+			Uses:        d.Location.Snippet,
+			Line:        d.Location.Offset,
+			Pinned:      *d.Pinned,
+			Remediation: d.Remediation != nil,
+		})
+	}
+	const composite = ".github/actions/composite/action.yml"
+	want := []dependency{
+		{Path: ".github/workflows/action.yml", Uses: "owner/repo/.github/workflows/w.yml@v1", Line: 4, Remediation: true},
+		{Path: ".github/workflows/ci.yml", Uses: "azure/setup-helm@v3", Line: 6, Remediation: true},
+		{Path: composite, Uses: "azure/setup-helm@v3", Line: 6},
+		{Path: composite, Uses: "azure/setup-helm@" + pinnedSHA, Line: 7, Pinned: true},
+		{Path: composite, Uses: "owner/immutable@v1", Line: 8, Pinned: true},
+		{Path: ".github/actions/docker-pinned/action.yml", Uses: "docker://alpine@" + pinnedDigest, Line: 3, Pinned: true},
+		{Path: ".github/actions/docker/action.yaml", Uses: "docker://alpine:3.8", Line: 3},
+		{Path: "action.yml", Uses: "owner/root@v1", Line: 3},
+	}
+	if diff := cmp.Diff(want, got); diff != "" {
+		t.Errorf("mismatch (-want +got):\n%s", diff)
 	}
 }
 
