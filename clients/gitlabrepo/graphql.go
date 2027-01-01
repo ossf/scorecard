@@ -92,8 +92,7 @@ type graphqlMergeRequestNode struct {
 	} `graphql:"commits"`
 	Reviewers struct {
 		Nodes []struct {
-			Username                string    `graphql:"username"`
-			ID                      GitlabGID `graphql:"id"`
+			Username                string `graphql:"username"`
 			MergeRequestInteraction struct {
 				ReviewState string `graphql:"reviewState"`
 			} `graphql:"mergeRequestInteraction"`
@@ -101,8 +100,7 @@ type graphqlMergeRequestNode struct {
 	} `graphql:"reviewers"`
 	Approvers struct {
 		Nodes []struct {
-			Username string    `graphql:"username"`
-			ID       GitlabGID `graphql:"id"`
+			Username string `graphql:"username"`
 		} `graphql:"nodes"`
 	} `graphql:"approvedBy"`
 	MergeCommitSHA string `graphql:"mergeCommitSha"`
