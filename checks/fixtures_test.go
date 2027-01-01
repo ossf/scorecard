@@ -383,6 +383,16 @@ func TestCITestsFixtures(t *testing.T) {
 	}{
 		{name: "no merged PRs", want: runWant{score: -1}, fixture: checkFixture{commits: []clients.Commit{{SHA: "x"}}}},
 		{
+			name: "commits without merged PRs checked by CI", want: runWant{score: 6},
+			fixture: checkFixture{
+				commits: []clients.Commit{{SHA: "head-a"}, {SHA: "c2"}, {SHA: "c3"}},
+				runs: map[string][]clients.CheckRun{
+					"head-a": runs["head-a"],
+					"c2":     {{Status: "completed", Conclusion: "success", App: clients.CheckRunApp{Slug: "github-actions"}}},
+				},
+			},
+		},
+		{
 			name: "one PR with a CI run", want: runWant{score: 10},
 			fixture: checkFixture{commits: []clients.Commit{pr("a1", "head-a", 1)}, runs: runs, statuses: statuses},
 		},

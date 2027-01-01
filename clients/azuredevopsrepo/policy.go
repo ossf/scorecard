@@ -16,7 +16,6 @@ package azuredevopsrepo
 
 import (
 	"context"
-	"errors"
 	"fmt"
 
 	"github.com/microsoft/azure-devops-go-api/azuredevops/v7/git"
@@ -24,8 +23,6 @@ import (
 
 	"github.com/ossf/scorecard/v5/clients"
 )
-
-var errPullRequestNotFound = errors.New("pull request not found")
 
 type policyHandler struct {
 	ctx                  context.Context
@@ -75,8 +72,8 @@ func (p *policyHandler) listCheckRunsForRef(ref string) ([]clients.CheckRun, err
 	}
 	result := (*queryPullRequests.Results)[0]
 	pullRequests, ok := result[ref]
-	if !ok {
-		return nil, errPullRequestNotFound
+	if !ok || len(pullRequests) == 0 {
+		return []clients.CheckRun{}, nil
 	}
 
 	if len(pullRequests) != 1 {

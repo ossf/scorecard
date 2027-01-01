@@ -14,6 +14,7 @@
 package raw
 
 import (
+	"errors"
 	"fmt"
 
 	"github.com/ossf/scorecard/v5/checker"
@@ -69,18 +70,110 @@ func CITests(c clients.RepoClient) (checker.CITestData, error) {
 		commitStatuses[pr.HeadSHA] = append(commitStatuses[pr.HeadSHA], statuses...)
 	}
 
-	// Collate
-	infos := []checker.RevisionCIInfo{}
-	for headsha := range runs {
-		crs := runs[headsha]
-		statuses := commitStatuses[headsha]
+	// If no commits have an associated merged pull request (e.g., repositories
+	// that merge PRs via local rebase or cherry-pick and push directly), fall
+	// back to checking CI runs and statuses on the commits themselves.
+	if len(runs) == 0 {
+		return ciTestsFromCommits(c, commits)
+	}
+
+	return collateCIInfo(runs, commitStatuses, prNos), nil
+}
+
+func ciTestsFromCommits(c clients.RepoClient, commits []clients.Commit) (checker.CITestData, error) {
+	runs := make(map[string][]clients.CheckRun)
+	commitStatuses := make(map[string][]clients.Status)
+	checkRunsSupported := true
+	statusesSupported := true
+	hasCI := false
+
+	for i := range commits {
+		sha := commits[i].SHA
+		if sha == "" {
+			continue
+		}
+		if _, seen := runs[sha]; seen {
+			continue
+		}
+
+		var crs []clients.CheckRun
+		if checkRunsSupported {
+			var err error
+			crs, checkRunsSupported, err = fetchCommitCheckRuns(c, sha)
+			if err != nil {
+				return checker.CITestData{}, err
+			}
+		}
+
+		var statuses []clients.Status
+		if statusesSupported {
+			var err error
+			statuses, statusesSupported, err = fetchCommitStatuses(c, sha)
+			if err != nil {
+				return checker.CITestData{}, err
+			}
+		}
+
+		if !checkRunsSupported && !statusesSupported {
+			return checker.CITestData{CIInfo: []checker.RevisionCIInfo{}}, nil
+		}
+
+		runs[sha] = crs
+		commitStatuses[sha] = statuses
+
+		if len(crs) > 0 || len(statuses) > 0 {
+			hasCI = true
+		}
+	}
+
+	if !hasCI {
+		return checker.CITestData{CIInfo: []checker.RevisionCIInfo{}}, nil
+	}
+
+	return collateCIInfo(runs, commitStatuses, nil), nil
+}
+
+func fetchCommitCheckRuns(c clients.RepoClient, sha string) ([]clients.CheckRun, bool, error) {
+	crs, err := c.ListCheckRunsForRef(sha)
+	if err == nil {
+		return crs, true, nil
+	}
+	if errors.Is(err, clients.ErrUnsupportedFeature) {
+		return nil, false, nil
+	}
+	return nil, true, sce.WithMessage(
+		sce.ErrScorecardInternal,
+		fmt.Sprintf("Client.Repositories.ListCheckRunsForRef: %v", err),
+	)
+}
+
+func fetchCommitStatuses(c clients.RepoClient, sha string) ([]clients.Status, bool, error) {
+	statuses, err := c.ListStatuses(sha)
+	if err == nil {
+		return statuses, true, nil
+	}
+	if errors.Is(err, clients.ErrUnsupportedFeature) {
+		return nil, false, nil
+	}
+	return nil, true, sce.WithMessage(
+		sce.ErrScorecardInternal,
+		fmt.Sprintf("Client.Repositories.ListStatuses: %v", err),
+	)
+}
+
+func collateCIInfo(
+	runs map[string][]clients.CheckRun,
+	commitStatuses map[string][]clients.Status,
+	prNos map[string]int,
+) checker.CITestData {
+	infos := make([]checker.RevisionCIInfo, 0, len(runs))
+	for headsha, crs := range runs {
 		infos = append(infos, checker.RevisionCIInfo{
 			HeadSHA:           headsha,
 			CheckRuns:         crs,
-			Statuses:          statuses,
+			Statuses:          commitStatuses[headsha],
 			PullRequestNumber: prNos[headsha],
 		})
 	}
-
-	return checker.CITestData{CIInfo: infos}, nil
+	return checker.CITestData{CIInfo: infos}
 }

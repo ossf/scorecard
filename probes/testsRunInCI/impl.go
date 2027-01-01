@@ -34,8 +34,10 @@ func init() {
 var fs embed.FS
 
 const (
-	Probe   = "testsRunInCI"
-	success = "success"
+	Probe              = "testsRunInCI"
+	RevisionTypeKey    = "revisionType"
+	RevisionTypeCommit = "commit"
+	success            = "success"
 )
 
 func Run(raw *checker.RawResults) ([]finding.Finding, string, error) {
@@ -80,11 +82,19 @@ func Run(raw *checker.RawResults) ([]finding.Finding, string, error) {
 		}
 
 		if !prSuccessStatus && !prCheckSuccessful {
+			var msg string
+			if r.PullRequestNumber > 0 {
+				msg = fmt.Sprintf("merged PR %d without CI test at HEAD: %s", r.PullRequestNumber, r.HeadSHA)
+			} else {
+				msg = fmt.Sprintf("commit %s without CI test", r.HeadSHA)
+			}
 			f, err := finding.NewWith(fs, Probe,
-				fmt.Sprintf("merged PR %d without CI test at HEAD: %s", r.PullRequestNumber, r.HeadSHA),
-				nil, finding.OutcomeFalse)
+				msg, nil, finding.OutcomeFalse)
 			if err != nil {
 				return nil, Probe, fmt.Errorf("create finding: %w", err)
+			}
+			if r.PullRequestNumber == 0 {
+				f = f.WithValue(RevisionTypeKey, RevisionTypeCommit)
 			}
 			findings = append(findings, *f)
 		}
@@ -102,8 +112,12 @@ func prHasSuccessStatus(r checker.RevisionCIInfo) (bool, *finding.Finding, error
 			continue
 		}
 		if isTest(status.Context) || isTest(status.TargetURL) {
-			msg := fmt.Sprintf("CI test found: pr: %s, context: %s", r.HeadSHA,
-				status.Context)
+			var msg string
+			if r.PullRequestNumber > 0 {
+				msg = fmt.Sprintf("CI test found: pr: %s, context: %s", r.HeadSHA, status.Context)
+			} else {
+				msg = fmt.Sprintf("CI test found: commit: %s, context: %s", r.HeadSHA, status.Context)
+			}
 
 			f, err := finding.NewWith(fs, Probe,
 				msg, nil,
@@ -117,6 +131,9 @@ func prHasSuccessStatus(r checker.RevisionCIInfo) (bool, *finding.Finding, error
 				Type: finding.FileTypeURL,
 			}
 			f = f.WithLocation(loc)
+			if r.PullRequestNumber == 0 {
+				f = f.WithValue(RevisionTypeKey, RevisionTypeCommit)
+			}
 			return true, f, nil
 		}
 	}
@@ -135,8 +152,12 @@ func prHasSuccessfulCheck(r checker.RevisionCIInfo) (bool, *finding.Finding, err
 			continue
 		}
 		if isTest(cr.App.Slug) {
-			msg := fmt.Sprintf("CI test found: pr: %d, context: %s", r.PullRequestNumber,
-				cr.App.Slug)
+			var msg string
+			if r.PullRequestNumber > 0 {
+				msg = fmt.Sprintf("CI test found: pr: %d, context: %s", r.PullRequestNumber, cr.App.Slug)
+			} else {
+				msg = fmt.Sprintf("CI test found: commit: %s, context: %s", r.HeadSHA, cr.App.Slug)
+			}
 
 			f, err := finding.NewWith(fs, Probe,
 				msg, nil,
@@ -150,6 +171,9 @@ func prHasSuccessfulCheck(r checker.RevisionCIInfo) (bool, *finding.Finding, err
 				Type: finding.FileTypeURL,
 			}
 			f = f.WithLocation(loc)
+			if r.PullRequestNumber == 0 {
+				f = f.WithValue(RevisionTypeKey, RevisionTypeCommit)
+			}
 			return true, f, nil
 		}
 	}
