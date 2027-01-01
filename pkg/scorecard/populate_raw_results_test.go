@@ -207,6 +207,10 @@ func TestPopulateRawResults_CollectsEachCheckOnce(t *testing.T) {
 		mockRepoClient.EXPECT().ListIssues().Return(fixture.issues, nil),
 		mockRepoClient.EXPECT().GetCreatedAt().Return(fixture.createdAt, nil),
 		mockRepoClient.EXPECT().ListCommits().Return(fixture.commits, nil),
+		mockRepoClient.EXPECT().ListCheckRunsForRef("c1").Return(nil, nil),
+		mockRepoClient.EXPECT().ListStatuses("c1").Return(nil, nil),
+		mockRepoClient.EXPECT().ListCheckRunsForRef("c2").Return(nil, nil),
+		mockRepoClient.EXPECT().ListStatuses("c2").Return(nil, nil),
 	)
 
 	probesToRun := []string{
@@ -224,7 +228,7 @@ func TestPopulateRawResults_CollectsEachCheckOnce(t *testing.T) {
 
 	want := checker.RawResults{
 		MaintainedResults: fixture.want(),
-		// The fixture commits have no merged PRs.
+		// The fixture commits have no merged PRs and no CI runs or statuses.
 		CITestResults: checker.CITestData{CIInfo: []checker.RevisionCIInfo{}},
 	}
 	if diff := cmp.Diff(want, ret.RawResults); diff != "" {

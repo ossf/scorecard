@@ -113,6 +113,66 @@ func Test_Run(t *testing.T) {
 				},
 			},
 		},
+		{
+			name: "Commit fallback with successful CheckRun, successful Status, and no CI.",
+			raw: &checker.RawResults{
+				CITestResults: checker.CITestData{
+					CIInfo: []checker.RevisionCIInfo{
+						{
+							HeadSHA: "sha-check",
+							CheckRuns: []clients.CheckRun{
+								{
+									Status:     "completed",
+									Conclusion: "success",
+									App:        clients.CheckRunApp{Slug: "github-actions"},
+								},
+							},
+						},
+						{
+							HeadSHA: "sha-status",
+							Statuses: []clients.Status{
+								{
+									State:   "success",
+									Context: "ci/test",
+								},
+							},
+						},
+						{
+							HeadSHA: "sha-none",
+						},
+					},
+				},
+			},
+			findings: []*finding.Finding{
+				{
+					Outcome:  finding.OutcomeTrue,
+					Probe:    Probe,
+					Message:  "CI test found: commit: sha-check, context: github-actions",
+					Location: &finding.Location{Type: 4},
+					Values:   map[string]string{RevisionTypeKey: RevisionTypeCommit},
+				},
+				{
+					Outcome:  finding.OutcomeTrue,
+					Probe:    Probe,
+					Message:  "CI test found: commit: sha-status, context: ci/test",
+					Location: &finding.Location{Type: 4},
+					Values:   map[string]string{RevisionTypeKey: RevisionTypeCommit},
+				},
+				{
+					Outcome: finding.OutcomeFalse,
+					Probe:   Probe,
+					Message: "commit sha-none without CI test",
+					Values:  map[string]string{RevisionTypeKey: RevisionTypeCommit},
+					Remediation: &finding.Remediation{
+						Effort: finding.RemediationEffortMedium,
+						Text: "Check-in scripts that run all the tests in your repository.\n" +
+							"Integrate those scripts with a CI/CD platform that runs it on every pull request " +
+							"(e.g. if hosted on GitHub, [GitHub Actions](https://docs.github.com/en/actions/learn-github-actions/introduction-to-github-actions), " +
+							"[Prow](https://github.com/kubernetes/test-infra/tree/master/prow), etc).",
+					},
+				},
+			},
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

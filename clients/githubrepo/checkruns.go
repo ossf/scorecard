@@ -28,6 +28,14 @@ import (
 	"github.com/ossf/scorecard/v5/log"
 )
 
+type checkSuiteNode struct {
+	App struct {
+		Slug githubv4.String
+	}
+	Conclusion githubv4.CheckConclusionState
+	Status     githubv4.CheckStatusState
+}
+
 //nolint:govet
 type checkRunsGraphqlData struct {
 	Repository struct {
@@ -35,6 +43,10 @@ type checkRunsGraphqlData struct {
 			Commit struct {
 				History struct {
 					Nodes []struct {
+						Oid         githubv4.GitObjectID
+						CheckSuites struct {
+							Nodes []checkSuiteNode
+						} `graphql:"checkSuites(first: $checksToAnalyze)"`
 						AssociatedPullRequests struct {
 							Nodes []struct {
 								HeadRefOid githubv4.String
@@ -42,13 +54,7 @@ type checkRunsGraphqlData struct {
 									Nodes []struct {
 										Commit struct {
 											CheckSuites struct {
-												Nodes []struct {
-													App struct {
-														Slug githubv4.String
-													}
-													Conclusion githubv4.CheckConclusionState
-													Status     githubv4.CheckStatusState
-												}
+												Nodes []checkSuiteNode
 											} `graphql:"checkSuites(first: $checksToAnalyze)"`
 										}
 									}
@@ -146,25 +152,36 @@ func (handler *checkrunsHandler) listCheckRunsForRef(ref string) ([]clients.Chec
 func parseCheckRuns(data *checkRunsGraphqlData) checkRunsByRef {
 	checkCache := checkRunsByRef{}
 	for _, commit := range data.Repository.Object.Commit.History.Nodes {
+		if commit.Oid != "" {
+			checkCache[string(commit.Oid)] = checkRunsFromSuites(commit.CheckSuites.Nodes)
+		}
+	}
+	for _, commit := range data.Repository.Object.Commit.History.Nodes {
 		for _, pr := range commit.AssociatedPullRequests.Nodes {
 			var crs []clients.CheckRun
 			for _, c := range pr.Commits.Nodes {
-				for _, checkRun := range c.Commit.CheckSuites.Nodes {
-					crs = append(crs, clients.CheckRun{
-						// the REST API returns lowercase. the graphQL API returns upper
-						Status:     strings.ToLower(string(checkRun.Status)),
-						Conclusion: strings.ToLower(string(checkRun.Conclusion)),
-						App: clients.CheckRunApp{
-							Slug: string(checkRun.App.Slug),
-						},
-					})
-				}
+				crs = append(crs, checkRunsFromSuites(c.Commit.CheckSuites.Nodes)...)
 			}
 			headRef := string(pr.HeadRefOid)
 			checkCache[headRef] = crs
 		}
 	}
 	return checkCache
+}
+
+func checkRunsFromSuites(nodes []checkSuiteNode) []clients.CheckRun {
+	var crs []clients.CheckRun
+	for _, checkRun := range nodes {
+		crs = append(crs, clients.CheckRun{
+			// the REST API returns lowercase. the graphQL API returns upper
+			Status:     strings.ToLower(string(checkRun.Status)),
+			Conclusion: strings.ToLower(string(checkRun.Conclusion)),
+			App: clients.CheckRunApp{
+				Slug: string(checkRun.App.Slug),
+			},
+		})
+	}
+	return crs
 }
 
 func checkRunsFrom(data *github.ListCheckRunsResults) []clients.CheckRun {

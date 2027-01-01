@@ -66,6 +66,17 @@ func Test_listCheckRunsForRef(t *testing.T) {
 			},
 			wantErr: false,
 		},
+		{
+			name: "no pull request for ref returns empty slice",
+			ref:  "4b825dc642cb6eb9a060e54bf8d69288fbee4904",
+			getPullRequestQuery: func(ctx context.Context, args git.GetPullRequestQueryArgs) (*git.GitPullRequestQuery, error) {
+				return &git.GitPullRequestQuery{
+					Results: &[]map[string][]git.GitPullRequest{{}},
+				}, nil
+			},
+			want:    []clients.CheckRun{},
+			wantErr: false,
+		},
 	}
 
 	for _, tt := range tests {

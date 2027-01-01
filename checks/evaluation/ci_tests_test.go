@@ -17,6 +17,7 @@ import (
 	"testing"
 
 	"github.com/ossf/scorecard/v5/finding"
+	"github.com/ossf/scorecard/v5/probes/testsRunInCI"
 	scut "github.com/ossf/scorecard/v5/utests"
 )
 
@@ -104,6 +105,35 @@ func TestCITests(t *testing.T) {
 				Score:         0,
 			},
 		},
+		{
+			name: "Has CI tests on commits without merged PRs. 2 tested out of 3",
+			findings: []finding.Finding{
+				{
+					Outcome:  finding.OutcomeTrue,
+					Probe:    "testsRunInCI",
+					Message:  "CI test found: commit: abc123, context: github-actions",
+					Location: &finding.Location{Type: 4},
+					Values:   map[string]string{testsRunInCI.RevisionTypeKey: testsRunInCI.RevisionTypeCommit},
+				},
+				{
+					Outcome:  finding.OutcomeTrue,
+					Probe:    "testsRunInCI",
+					Message:  "CI test found: commit: def456, context: github-actions",
+					Location: &finding.Location{Type: 4},
+					Values:   map[string]string{testsRunInCI.RevisionTypeKey: testsRunInCI.RevisionTypeCommit},
+				},
+				{
+					Outcome: finding.OutcomeFalse,
+					Probe:   "testsRunInCI",
+					Message: "commit ghi789 without CI test",
+					Values:  map[string]string{testsRunInCI.RevisionTypeKey: testsRunInCI.RevisionTypeCommit},
+				},
+			},
+			result: scut.TestReturn{
+				Score:         6,
+				NumberOfDebug: 3,
+			},
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -112,5 +142,32 @@ func TestCITests(t *testing.T) {
 			got := CITests(tt.name, tt.findings, &dl)
 			scut.ValidateTestReturn(t, tt.name, &tt.result, &got, &dl)
 		})
+	}
+}
+
+func TestCITestsCommitFallbackReason(t *testing.T) {
+	t.Parallel()
+	dl := scut.TestDetailLogger{}
+	findings := []finding.Finding{
+		{
+			Outcome: finding.OutcomeTrue,
+			Probe:   testsRunInCI.Probe,
+			Message: "CI test found: commit: c1, context: github-actions",
+			Values:  map[string]string{testsRunInCI.RevisionTypeKey: testsRunInCI.RevisionTypeCommit},
+		},
+		{
+			Outcome: finding.OutcomeFalse,
+			Probe:   testsRunInCI.Probe,
+			Message: "commit c2 without CI test",
+			Values:  map[string]string{testsRunInCI.RevisionTypeKey: testsRunInCI.RevisionTypeCommit},
+		},
+	}
+	got := CITests(CheckCITests, findings, &dl)
+	wantReason := "1 out of 2 commits checked by a CI test -- score normalized to 5"
+	if got.Reason != wantReason {
+		t.Errorf("CITests() reason = %q, want %q", got.Reason, wantReason)
+	}
+	if got.Score != 5 {
+		t.Errorf("CITests() score = %d, want 5", got.Score)
 	}
 }

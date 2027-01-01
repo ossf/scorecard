@@ -60,7 +60,22 @@ func CITests(name string,
 	}
 
 	reason := fmt.Sprintf("%d out of %d merged PRs checked by a CI test", totalTested, totalMerged)
+	if isCommitOnly(findings) {
+		reason = fmt.Sprintf("%d out of %d commits checked by a CI test", totalTested, totalMerged)
+	}
 	return checker.CreateProportionalScoreResult(CheckCITests, reason, totalTested, totalMerged)
+}
+
+func isCommitOnly(findings []finding.Finding) bool {
+	if len(findings) == 0 {
+		return false
+	}
+	for i := range findings {
+		if findings[i].Values[testsRunInCI.RevisionTypeKey] != testsRunInCI.RevisionTypeCommit {
+			return false
+		}
+	}
+	return true
 }
 
 func getMergedAndTested(findings []finding.Finding) (int, int) {
