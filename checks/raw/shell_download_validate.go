@@ -96,18 +96,55 @@ func isDownloadUtility(cmd []string) bool {
 }
 
 func getWgetOutputFile(cmd []string) (pathfn string, ok bool, err error) {
+	fn, ok, err := wgetOutputFile(cmd)
+	if ok && fn == "-" {
+		// "-" writes to standard output, not to a file.
+		return "", false, err
+	}
+	return fn, ok, err
+}
+
+// wgetShortOutputFile parses a group of short wget options such as -qO.
+func wgetShortOutputFile(arg, next string, hasNext bool) (string, bool) {
+	if !strings.HasPrefix(arg, "-") || strings.HasPrefix(arg, "--") {
+		return "", false
+	}
+	for j := 1; j < len(arg); j++ {
+		opt := arg[j]
+		if opt == 'O' {
+			if j+1 < len(arg) {
+				return arg[j+1:], true
+			}
+			return next, hasNext
+		}
+		// Another option that takes an argument consumes the rest of the group.
+		// Lowercase -o specifies the log file.
+		if strings.IndexByte("oaeiBtTwQPUAlADRIOX", opt) >= 0 {
+			break
+		}
+	}
+	return "", false
+}
+
+func wgetOutputFile(cmd []string) (pathfn string, ok bool, err error) {
 	if !isBinaryName("wget", cmd[0]) {
 		return "", false, nil
 	}
 	for i := 1; i < len(cmd); i++ {
-		// lowercase -o specifies wget's log file, not the downloaded document.
-		switch {
-		case (cmd[i] == "-O" || cmd[i] == "--output-document") && i+1 < len(cmd):
+		arg := cmd[i]
+		if arg == "--output-document" && i+1 < len(cmd) {
 			return cmd[i+1], true, nil
-		case strings.HasPrefix(cmd[i], "--output-document=") && len(cmd[i]) > len("--output-document="):
-			return strings.TrimPrefix(cmd[i], "--output-document="), true, nil
-		case strings.HasPrefix(cmd[i], "-O") && len(cmd[i]) > len("-O"):
-			return strings.TrimPrefix(cmd[i], "-O"), true, nil
+		}
+		if strings.HasPrefix(arg, "--output-document=") && len(arg) > len("--output-document=") {
+			return strings.TrimPrefix(arg, "--output-document="), true, nil
+		}
+		var next string
+		hasNext := i+1 < len(cmd)
+		if hasNext {
+			next = cmd[i+1]
+		}
+		if fn, found := wgetShortOutputFile(arg, next, hasNext); found {
+			return fn, true, nil
 		}
 	}
 

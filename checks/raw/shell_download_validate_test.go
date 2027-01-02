@@ -867,6 +867,40 @@ func TestGetWgetOutputFile(t *testing.T) {
 			wantFile: "install.sh",
 			wantOK:   true,
 		},
+		{
+			name:     "combined short flags with separate argument",
+			cmd:      []string{"wget", "-qO", "install.sh", "https://example.com/dl"},
+			wantFile: "install.sh",
+			wantOK:   true,
+		},
+		{
+			name:     "combined short flags with attached filename",
+			cmd:      []string{"wget", "-qOinstall.sh", "https://example.com/dl"},
+			wantFile: "install.sh",
+			wantOK:   true,
+		},
+		{
+			name:     "combined log option is not output document",
+			cmd:      []string{"wget", "-qoO.log", "https://example.com/install.sh"},
+			wantFile: "install.sh",
+			wantOK:   true,
+		},
+		{
+			name: "attached stdout",
+			cmd:  []string{"wget", "-O-", "https://example.com/install.sh"},
+		},
+		{
+			name: "separate stdout",
+			cmd:  []string{"wget", "-O", "-", "https://example.com/install.sh"},
+		},
+		{
+			name: "combined stdout",
+			cmd:  []string{"wget", "-qO-", "https://example.com/install.sh"},
+		},
+		{
+			name: "long stdout",
+			cmd:  []string{"wget", "--output-document=-", "https://example.com/install.sh"},
+		},
 	}
 
 	for _, tt := range tests {
@@ -907,6 +941,10 @@ func TestWgetDownloadThenExecute(t *testing.T) {
 			script: "wget --output-document=install.sh https://example.com/dl\nbash install.sh\n",
 		},
 		{
+			name:   "combined short flags",
+			script: "wget -qO install.sh https://example.com/dl\nbash install.sh\n",
+		},
+		{
 			name:   "lowercase -o log file does not mask downloaded script",
 			script: "wget -o /tmp/wget.log https://example.com/install.sh\nbash install.sh\n",
 		},
@@ -924,6 +962,24 @@ func TestWgetDownloadThenExecute(t *testing.T) {
 			}
 			if r.Dependencies[0].Type != checker.DependencyUseTypeDownloadThenRun {
 				t.Errorf("got type %v, want %v", r.Dependencies[0].Type, checker.DependencyUseTypeDownloadThenRun)
+			}
+		})
+	}
+}
+
+func TestWgetStdoutReportedOnce(t *testing.T) {
+	t.Parallel()
+
+	for _, output := range []string{"-O-", "-O -", "-qO-", "-qO -", "--output-document=-", "--output-document -"} {
+		t.Run(output, func(t *testing.T) {
+			t.Parallel()
+			script := "wget " + output + " https://example.com/install.sh | bash -\n"
+			var r checker.PinningDependenciesData
+			if err := validateShellFile("script.sh", 0, 0, []byte(script), map[string]bool{}, &r); err != nil {
+				t.Fatalf("validateShellFile() error = %v", err)
+			}
+			if len(r.Dependencies) != 1 {
+				t.Fatalf("got %d dependencies, want 1: %+v", len(r.Dependencies), r.Dependencies)
 			}
 		})
 	}
