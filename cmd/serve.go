@@ -176,7 +176,9 @@ func (s *server) handleScorecard(w http.ResponseWriter, r *http.Request) {
 	if !strings.EqualFold(opts.Commit, clients.HeadSHA) {
 		requiredRequestTypes = append(requiredRequestTypes, checker.CommitBased)
 	}
-	enabledChecks, err := policy.GetEnabled(nil, opts.Checks(), requiredRequestTypes, repo.Type())
+	// The repository type is left empty: scorecard.Run reports checks that
+	// don't support it, as the CLI does.
+	enabledChecks, err := policy.GetEnabled(nil, opts.Checks(), requiredRequestTypes, "")
 	if err != nil {
 		http.Error(w, fmt.Sprintf("GetEnabled: %v", err), http.StatusInternalServerError)
 		return

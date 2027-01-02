@@ -77,18 +77,7 @@ type (
 
 func (c *commitsHandler) setup() error {
 	c.once.Do(func() {
-		var itemVersion git.GitVersionDescriptor
-		if c.repourl.commitSHA == headCommit {
-			itemVersion = git.GitVersionDescriptor{
-				VersionType: &git.GitVersionTypeValues.Branch,
-				Version:     &c.repourl.defaultBranch,
-			}
-		} else {
-			itemVersion = git.GitVersionDescriptor{
-				VersionType: &git.GitVersionTypeValues.Commit,
-				Version:     &c.repourl.commitSHA,
-			}
-		}
+		itemVersion := c.repourl.version()
 
 		opt := git.GetCommitsArgs{
 			RepositoryId: &c.repourl.id,

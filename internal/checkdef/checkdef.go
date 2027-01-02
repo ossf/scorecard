@@ -23,6 +23,7 @@ import (
 	"github.com/ossf/scorecard/v5/checker"
 	sce "github.com/ossf/scorecard/v5/errors"
 	"github.com/ossf/scorecard/v5/finding"
+	"github.com/ossf/scorecard/v5/internal/checksupport"
 	"github.com/ossf/scorecard/v5/probes"
 	"github.com/ossf/scorecard/v5/probes/zrunner"
 )
@@ -44,6 +45,9 @@ type Definition struct {
 	experimentalName string
 	probes           []probes.ProbeImpl
 	requestTypes     []checker.RequestType
+	// capabilities are what the check cannot run without; capabilities a
+	// collector uses only when the client serves them are left out.
+	capabilities []checksupport.Capability
 }
 
 // define builds a definition. collect and store are typed together, so a
@@ -120,6 +124,12 @@ func (d *Definition) supports(types ...checker.RequestType) *Definition {
 	return d
 }
 
+// needs records the client capabilities d cannot run without and returns d.
+func (d *Definition) needs(capabilities ...checksupport.Capability) *Definition {
+	d.capabilities = capabilities
+	return d
+}
+
 // Name returns the check's name.
 func (d *Definition) Name() string {
 	return d.name
@@ -129,6 +139,11 @@ func (d *Definition) Name() string {
 // when it declares none.
 func (d *Definition) RequestTypes() []checker.RequestType {
 	return d.requestTypes
+}
+
+// Needs returns the client capabilities the check cannot run without.
+func (d *Definition) Needs() []checksupport.Capability {
+	return d.capabilities
 }
 
 // Experimental reports whether the check runs only when

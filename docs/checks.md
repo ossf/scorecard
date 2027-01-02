@@ -54,6 +54,12 @@ Allowed by Scorecard:
 - Remove the generated executable artifacts from the repository.
 - Build from source.
 
+**Repository type support**
+- GitHub: runs
+- GitLab: runs
+- Azure DevOps: runs
+- local: runs
+
 ## Branch-Protection 
 
 Risk: `High` (vulnerable to intentional malicious code injection)
@@ -144,6 +150,12 @@ Azure DevOps Integration Status:
 - Enable branch protection settings in your source hosting provider to avoid force pushes or deletion of your important branches.
 - For GitHub, check out the steps for rulesets [here](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-rulesets/creating-rulesets-for-a-repository) and rules [here](https://docs.github.com/en/github/administering-a-repository/managing-a-branch-protection-rule).
 
+**Repository type support**
+- GitHub: runs
+- GitLab: runs
+- Azure DevOps: runs
+- local: not applicable
+
 ## CI-Tests 
 
 Risk: `Low` (possible unknown vulnerabilities)
@@ -174,6 +186,12 @@ If a project's system was not detected and you think it should be, please
 - Check-in scripts that run all the tests in your repository.
 - Integrate those scripts with a CI/CD platform that runs it on every pull request (e.g. if hosted on GitHub, [GitHub Actions](https://docs.github.com/en/actions/learn-github-actions/introduction-to-github-actions), [Prow](https://github.com/kubernetes/test-infra/tree/master/prow), etc).
 
+**Repository type support**
+- GitHub: runs
+- GitLab: runs
+- Azure DevOps: runs
+- local: not applicable
+
 ## CII-Best-Practices 
 
 Risk: `Low` (possibly not following security best practices)
@@ -197,6 +215,16 @@ However, note that in those overlapping cases, Scorecard can only report what it
 
 **Remediation steps**
 - Sign up for the [OpenSSF Best Practices program](https://www.bestpractices.dev/).
+
+**Repository type support**
+- GitHub: runs
+- GitLab: [runs with documented gaps](#cii-best-practices-gaps-on-gitlab)
+- Azure DevOps: runs
+- local: not applicable
+
+### CII-Best-Practices gaps on GitLab
+
+This check runs on GitLab, but its results on GitLab have not been validated yet. See [#3067](https://github.com/ossf/scorecard/issues/3067).
 
 ## Code-Review 
 
@@ -256,6 +284,12 @@ puppet](https://en.wikipedia.org/wiki/Sock_puppet_account)" account).
 - Make "code reviews" mandatory in your repository configuration. ([Instructions for GitHub.](https://docs.github.com/en/github/administering-a-repository/about-protected-branches#require-pull-request-reviews-before-merging))
 - Enforce the rule for administrators / code owners as well. ([Instructions for GitHub.](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-protected-branches/about-protected-branches#do-not-allow-bypassing-the-above-settings))
 
+**Repository type support**
+- GitHub: runs
+- GitLab: runs
+- Azure DevOps: runs
+- local: not applicable
+
 ## Contributors 
 
 Risk: `Low` (lower number of trusted code reviewers)
@@ -280,6 +314,12 @@ participants.
 
 **Remediation steps**
 - Ask contributors to [join their respective organizations](https://docs.github.com/en/organizations/managing-membership-in-your-organization/inviting-users-to-join-your-organization), if they have not already. Otherwise, there is no remediation for this check; it simply provides insight into which organizations have contributed so that you can make a trust-based decision based on that information.
+
+**Repository type support**
+- GitHub: runs
+- GitLab: not supported
+- Azure DevOps: runs
+- local: not applicable
 
 ## Dangerous-Workflow 
 
@@ -313,6 +353,12 @@ The highest score is awarded when all workflows avoid the dangerous code pattern
 **Remediation steps**
 - Avoid the dangerous workflow patterns. See this [post](https://securitylab.github.com/research/github-actions-preventing-pwn-requests/) for information on avoiding untrusted code checkouts. See this [document](https://docs.github.com/en/actions/concepts/security/script-injections#understanding-the-risk-of-script-injections) for information on avoiding and mitigating the risk of script injections.
 
+**Repository type support**
+- GitHub: runs
+- GitLab: not applicable
+- Azure DevOps: not applicable
+- local: runs
+
 ## Dependency-Update-Tool 
 
 Risk: `High` (possibly vulnerable to attacks on known flaws)
@@ -339,6 +385,12 @@ low score is therefore not a definitive indication that the project is at risk.
 **Remediation steps**
 - Sign up for automatic dependency updates with one of the previously listed dependency update tools and place the config file in the locations that are recommended by these tools. Due to https://github.com/dependabot/dependabot-core/issues/2804 Dependabot can be enabled for forks where security updates have ever been turned on so projects maintaining stable forks should evaluate whether this behavior is satisfactory before turning it on.
 - Unlike Dependabot, Renovate bot has support to migrate dockerfiles' dependencies from version pinning to hash pinning via the [pinDigests setting](https://docs.renovatebot.com/configuration-options/#pindigests) without additional manual effort.
+
+**Repository type support**
+- GitHub: runs
+- GitLab: runs
+- Azure DevOps: runs
+- local: runs
 
 ## Fuzzing 
 
@@ -368,6 +420,16 @@ is therefore not a definitive indication that the project is at risk.
 
 **Remediation steps**
 - Integrate the project with OSS-Fuzz by following the instructions [here](https://google.github.io/oss-fuzz/).
+
+**Repository type support**
+- GitHub: runs
+- GitLab: [runs with documented gaps](#fuzzing-gaps-on-gitlab)
+- Azure DevOps: runs
+- local: runs
+
+### Fuzzing gaps on GitLab
+
+This check runs on GitLab, but its results on GitLab have not been validated yet. See [#3067](https://github.com/ossf/scorecard/issues/3067).
 
 ## License 
 
@@ -406,6 +468,16 @@ License Requirements:
 - For other hosting environments, create the license in a `.adoc`, `.asc`, `.docx`, `.doc`, `.ext`, `.html`, `.markdown`, `.md`, `.rst`, `.txt`, or `.xml`, named `LICENSE`, `COPYRIGHT`, or `COPYING`, and place it in the top-level directory. To identify a specific license, use an [SPDX license identifier](https://spdx.org/licenses/) in the filename. Examples include `LICENSE.md`, `Apache-2.0-LICENSE.md` or `LICENSE-Apache-2.0`.
 - Alternately, create a `LICENSES` directory and add a license file(s) with a name that matches your [SPDX license identifier](https://spdx.org/licenses/). such as `LICENSES/Apache-2.0.txt`.
 
+**Repository type support**
+- GitHub: runs
+- GitLab: [runs with documented gaps](#license-gaps-on-gitlab)
+- Azure DevOps: runs
+- local: runs
+
+### License gaps on GitLab
+
+This check runs on GitLab, but its results on GitLab have not been validated yet. See [#3067](https://github.com/ossf/scorecard/issues/3067).
+
 ## Maintained 
 
 Risk: `High` (possibly unpatched vulnerabilities)
@@ -433,6 +505,16 @@ are as expected.
 
 **Remediation steps**
 - There is no remediation work needed from projects with a low score; this check simply provides insight into the project activity and maintenance commitment. External users should determine whether the software is the type that would not normally need active maintenance.
+
+**Repository type support**
+- GitHub: runs
+- GitLab: [runs with documented gaps](#maintained-gaps-on-gitlab)
+- Azure DevOps: not supported
+- local: not applicable
+
+### Maintained gaps on GitLab
+
+This check runs on GitLab, but its results on GitLab have not been validated yet. See [#3067](https://github.com/ossf/scorecard/issues/3067).
 
 ## Packaging 
 
@@ -476,6 +558,12 @@ issue](https://github.com/ossf/scorecard/issues/new/choose).
 **Remediation steps**
 - Publish your project as a downloadable package, e.g., if hosted on GitHub, use [GitHub's mechanisms for publishing a package](https://docs.github.com/en/packages/learn-github-packages/publishing-a-package).
 - If hosted on GitHub, use a GitHub action to release your package to language-specific hubs.
+
+**Repository type support**
+- GitHub: runs
+- GitLab: not supported
+- Azure DevOps: not supported
+- local: runs
 
 ## Pinned-Dependencies 
 
@@ -528,6 +616,16 @@ dependencies using the [GitHub dependency graph](https://docs.github.com/en/code
 - For GitHub workflows used in building and releasing your project, pin dependencies by hash. See [main.yaml](https://github.com/ossf/scorecard/blob/f55b86d6627cc3717e3a0395e03305e81b9a09be/.github/workflows/main.yml#L27) for example. To determine the permissions needed for your workflows, you may use [StepSecurity's online tool](https://app.stepsecurity.io/secureworkflow/) by ticking the "Pin actions to a full length commit SHA". You may also tick the "Restrict permissions for GITHUB_TOKEN" to fix issues found by the Token-Permissions check.
 - To help update your dependencies after pinning them, use tools such as those listed for the dependency update tool check.
 
+**Repository type support**
+- GitHub: runs
+- GitLab: [runs with documented gaps](#pinned-dependencies-gaps-on-gitlab)
+- Azure DevOps: runs
+- local: runs
+
+### Pinned-Dependencies gaps on GitLab
+
+This check runs on GitLab, but its results on GitLab have not been validated yet. See [#3067](https://github.com/ossf/scorecard/issues/3067).
+
 ## SAST 
 
 Risk: `Medium` (possible unknown bugs)
@@ -554,6 +652,12 @@ is therefore not a definitive indication that the project is at risk.
 
 **Remediation steps**
 - Run CodeQL checks in your CI/CD by following the instructions [here](https://github.com/github/codeql-action#usage).
+
+**Repository type support**
+- GitHub: runs
+- GitLab: not supported
+- Azure DevOps: runs
+- local: runs
 
 ## SBOM 
 
@@ -586,6 +690,12 @@ An SBOM is published as a release artifact (5/10 points):
 - For Gitlab, see more information [here](https://docs.gitlab.com/user/application_security/dependency_scanning/dependency_scanning_sbom/#cyclonedx-software-bill-of-materials).
 - For GitHub, see more information [here](https://docs.github.com/en/code-security/supply-chain-security/understanding-your-software-supply-chain/about-supply-chain-security).
 - Alternatively, there are other tools available to generate [CycloneDX](https://cyclonedx.org/tool-center/) and [SPDX](https://spdx.dev/use/spdx-tools/) SBOMs.
+
+**Repository type support**
+- GitHub: runs
+- GitLab: runs
+- Azure DevOps: not supported
+- local: not supported
 
 ## Security-Policy 
 
@@ -627,6 +737,16 @@ Security Policy Specific Text (1/10 points):
 - The file should contain information on what constitutes a vulnerability and a way to report it securely (e.g. issue tracker with private issue support, encrypted email with a published public key). Follow the [coordinated vulnerability disclosure guidelines](https://github.com/ossf/oss-vulnerability-guide/blob/main/maintainer-guide.md) to respond to vulnerability disclosures.
 - For GitHub, see more information [here](https://docs.github.com/en/code-security/getting-started/adding-a-security-policy-to-your-repository).
 
+**Repository type support**
+- GitHub: runs
+- GitLab: [runs with documented gaps](#security-policy-gaps-on-gitlab)
+- Azure DevOps: runs
+- local: runs
+
+### Security-Policy gaps on GitLab
+
+This check runs on GitLab, but its results on GitLab have not been validated yet. See [#3067](https://github.com/ossf/scorecard/issues/3067).
+
 ## Signed-Releases 
 
 Risk: `High` (possibility of installing malicious releases)
@@ -657,6 +777,12 @@ Note: The check does not verify the signatures.
 - Sign the release archive with this key (should output a signature file).
 - Attach the signature file next to the release archive.
 - If the source is hosted on GitHub, check out the steps [here](https://wiki.debian.org/Creating%20signed%20GitHub%20releases).
+
+**Repository type support**
+- GitHub: runs
+- GitLab: not supported
+- Azure DevOps: not supported
+- local: not applicable
 
 ## Token-Permissions 
 
@@ -702,6 +828,12 @@ enabled, as there is no API available.
 - Set any required write permissions at the job-level. Only set the permissions required for that job; do not set `permissions: write-all` at the job level.
 - To help determine the permissions needed for your workflows, you may use [StepSecurity's online tool](https://app.stepsecurity.io/secureworkflow/) by ticking the "Restrict permissions for GITHUB_TOKEN". You may also tick the "Pin actions to a full length commit SHA" to fix issues found by the Pinned-dependencies check.
 
+**Repository type support**
+- GitHub: runs
+- GitLab: not applicable
+- Azure DevOps: not applicable
+- local: runs
+
 ## Vulnerabilities 
 
 Risk: `High`  (known vulnerabilities)
@@ -717,6 +849,16 @@ possible.
 - If the vulnerability is in a dependency, update the dependency to a non-vulnerable version. If no update is available, consider whether to remove the dependency.
 - If you believe the vulnerability does not affect your project, the  vulnerability can be ignored.  To ignore, create an `osv-scanner.toml` file next to the dependency manifest (e.g. package-lock.json) and specify the ID to ignore and reason. Details on the structure of `osv-scanner.toml` can be found on  [OSV-Scanner documentation](https://google.github.io/osv-scanner/configuration/#ignore-vulnerabilities-by-id).
 
+**Repository type support**
+- GitHub: runs
+- GitLab: [runs with documented gaps](#vulnerabilities-gaps-on-gitlab)
+- Azure DevOps: runs
+- local: runs
+
+### Vulnerabilities gaps on GitLab
+
+This check runs on GitLab, but its results on GitLab have not been validated yet. See [#3067](https://github.com/ossf/scorecard/issues/3067).
+
 ## Webhooks 
 
 Risk: `Critical` (service possibly accessible to third parties)
@@ -728,4 +870,10 @@ This check determines whether the webhook defined in the repository has a token 
 - Check if the service your webhooks is configured with supports secrets.
 - If there is support for token authentication, set the secret in the webhook configuration. See [Setting up a webhook](https://docs.github.com/en/webhooks/using-webhooks/creating-webhooks#creating-a-repository-webhook).
 - If there is no support for token authentication, request the webhook service implement token authentication functionality by following [these directions](https://docs.github.com/en/developers/webhooks-and-events/webhooks/securing-your-webhooks).
+
+**Repository type support**
+- GitHub: runs
+- GitLab: not supported
+- Azure DevOps: not supported
+- local: not applicable
 
