@@ -19,11 +19,13 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"os"
 	"strings"
 
 	"github.com/google/go-github/v82/github"
 
 	"github.com/ossf/scorecard/v5/clients/githubrepo/roundtripper"
+	"github.com/ossf/scorecard/v5/internal/redirectguard"
 	"github.com/ossf/scorecard/v5/log"
 )
 
@@ -48,8 +50,18 @@ func ListOrgRepos(ctx context.Context, orgName string, rt http.RoundTripper) ([]
 	if rt == nil {
 		rt = roundtripper.NewTransport(ctx, logger)
 	}
-	httpClient := &http.Client{Transport: rt}
+	httpClient := &http.Client{Transport: redirectguard.New(rt)}
 	client := github.NewClient(httpClient)
+	// List from the host the repositories will be scanned on, as the
+	// repository client does, so a GitHub Enterprise token stays on GH_HOST.
+	if ghHost, ok := os.LookupEnv("GH_HOST"); ok && ghHost != "github.com" {
+		restURL := fmt.Sprintf("https://%s/api/v3", strings.TrimSpace(ghHost))
+		var err error
+		client, err = client.WithEnterpriseURLs(restURL, restURL)
+		if err != nil {
+			return nil, fmt.Errorf("configuring GH_HOST %q: %w", ghHost, err)
+		}
+	}
 
 	opt := &github.RepositoryListByOrgOptions{
 		Type: "all",

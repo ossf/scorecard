@@ -32,6 +32,7 @@ import (
 	"github.com/ossf/scorecard/v5/clients/githubrepo/roundtripper"
 	sce "github.com/ossf/scorecard/v5/errors"
 	"github.com/ossf/scorecard/v5/internal/gitfile"
+	"github.com/ossf/scorecard/v5/internal/redirectguard"
 	"github.com/ossf/scorecard/v5/log"
 )
 
@@ -131,11 +132,19 @@ func (client *Client) InitRepo(inputRepo clients.Repo, commitSHA string, commitD
 		commitSHA:     commitSHA,
 	}
 
+	if strings.EqualFold(commitSHA, clients.HeadSHA) {
+		pinned, err := client.resolveHead(client.repourl.owner, client.repourl.repo, client.repourl.defaultBranch)
+		if err != nil {
+			return err
+		}
+		client.repourl.pinnedSHA = pinned
+	}
+
 	if client.gitMode {
-		client.git.Init(client.ctx, client.repo.GetCloneURL(), commitSHA)
+		client.git.Init(client.ctx, client.repo.GetCloneURL(), client.repourl.fileRef())
 	} else {
 		// Init tarballHandler.
-		client.tarball.init(client.ctx, client.repo, commitSHA)
+		client.tarball.init(client.ctx, client.repo, client.repourl.fileRef(), client.repourl.noCommits())
 	}
 
 	// Setup GraphQL.
@@ -175,6 +184,21 @@ func (client *Client) InitRepo(inputRepo clients.Repo, commitSHA string, commitD
 	client.licenses.init(client.ctx, client.repourl)
 
 	return nil
+}
+
+// resolveHead returns the commit the default branch points to, so files
+// and the reported commit come from the same commit even if a push lands
+// during the scan. An empty repository has no commit to pin and returns
+// "" with no error.
+func (client *Client) resolveHead(owner, repo, branch string) (string, error) {
+	sha, resp, err := client.repoClient.Repositories.GetCommitSHA1(client.ctx, owner, repo, branch, "")
+	if err != nil {
+		if resp != nil && (resp.StatusCode == http.StatusConflict || resp.StatusCode == http.StatusNotFound) {
+			return "", nil
+		}
+		return "", sce.WithMessage(sce.ErrRepoUnreachable, fmt.Sprintf("resolving HEAD: %v", err))
+	}
+	return sha, nil
 }
 
 // URI implements RepoClient.URI.
@@ -385,7 +409,7 @@ func NewRepoClient(ctx context.Context, opts ...Option) (clients.RepoClient, err
 	}
 
 	httpClient := &http.Client{
-		Transport: config.rt,
+		Transport: redirectguard.New(config.rt),
 	}
 
 	var client *github.Client

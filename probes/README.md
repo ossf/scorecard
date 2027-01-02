@@ -52,7 +52,10 @@ data. Replace both with yours.
    - `ecosystem`:
      - `languages`: the languages the probe applies to, from
        [`clients/languages.go`](../clients/languages.go), or `all`.
-     - `clients`: where the probe works: `github`, `gitlab`, `localdir`.
+
+   Which forges a probe runs on follows from its check's status for each
+   forge in
+   [`internal/checksupport/declarations.go`](../internal/checksupport/declarations.go).
 
    [`hasRecentCommits/def.yml`](hasRecentCommits/def.yml) is a complete
    example.

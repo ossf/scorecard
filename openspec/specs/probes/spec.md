@@ -103,10 +103,10 @@ probes; `releaseName` and `assetName` for release probes; `assetName` and
 Each probe SHALL have a `def.yml` with these fields: `id`, `lifecycle`,
 `short`, `motivation`, `implementation`, `outcome` (a list of sentences
 describing possible outcomes), `remediation` (defined in `remediation`), and
-optionally `ecosystem` (with `languages` and `clients`). Loading a definition
-SHALL fail when `id` does not match the probe's name, `lifecycle` is not
-`experimental`, `stable`, or `deprecated`, an ecosystem language or client is
-not supported, or the remediation section is invalid. Because every finding is
+optionally `ecosystem` (with `languages`). Loading a definition SHALL fail
+when `id` does not match the probe's name, `lifecycle` is not
+`experimental`, `stable`, or `deprecated`, an ecosystem language is not
+supported, or the remediation section is invalid. Because every finding is
 built from the definition, an invalid definition SHALL make the probe fail
 when it runs.
 
@@ -137,21 +137,6 @@ The system SHALL mark each probe as `experimental` (semantics may change),
 
 - **WHEN** the probe documentation is generated
 - **THEN** `unsafeblock` is listed with lifecycle `experimental`
-
-### Requirement: Ecosystem Metadata
-
-A probe's `ecosystem.languages` SHALL use only supported language names:
-`go`, `python`, `javascript`, `c++`, `c`, `typescript`, `java`, `c#`,
-`ruby`, `php`, `starlark`, `scala`, `kotlin`, `swift`, `rust`, `haskell`,
-`dockerfile`, `objectivec`, `f#`, or `all`. Its `ecosystem.clients` SHALL
-use only `github`, `gitlab`, or `localdir`. The ecosystem block SHALL be
-optional; nine probes currently omit it.
-
-#### Scenario: Unsupported client name
-
-- **GIVEN** a `def.yml` listing client `bitbucket`
-- **WHEN** the definition is loaded
-- **THEN** loading fails as invalid
 
 ### Requirement: Probe Registration
 
@@ -412,3 +397,17 @@ scaffolds a new probe directory containing `def.yml`, `impl.go`, and
 
 - **WHEN** a contributor changes a probe's `def.yml` and regenerates docs
 - **THEN** `docs/probes.md` reflects the new definition text
+
+### Requirement: Ecosystem Languages
+
+A probe's `ecosystem.languages` SHALL use only supported language names:
+`go`, `python`, `javascript`, `c++`, `c`, `typescript`, `java`, `c#`,
+`ruby`, `php`, `starlark`, `scala`, `kotlin`, `swift`, `rust`, `haskell`,
+`dockerfile`, `objectivec`, `f#`, or `all`. The ecosystem block SHALL be
+optional; nine probes currently omit it.
+
+#### Scenario: Unsupported language name
+
+- **GIVEN** a `def.yml` listing language `cobol`
+- **WHEN** the definition is loaded
+- **THEN** loading fails as invalid

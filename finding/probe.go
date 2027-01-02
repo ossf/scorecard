@@ -58,12 +58,6 @@ type Remediation struct {
 	Effort RemediationEffort `json:"effort"`
 }
 
-var supportedClients = map[string]bool{
-	"github":   true,
-	"gitlab":   true,
-	"localdir": true,
-}
-
 type probe struct {
 	ID                 string
 	Short              string
@@ -143,13 +137,7 @@ func validateRemediation(r *pyaml.Remediation) error {
 }
 
 func validateEcosystem(r pyaml.Ecosystem) error {
-	if err := validateSupportedLanguages(r); err != nil {
-		return err
-	}
-	if err := validateSupportedClients(r); err != nil {
-		return err
-	}
-	return nil
+	return validateSupportedLanguages(r)
 }
 
 func validateRemediationOutcomeTrigger(o Outcome) error {
@@ -174,15 +162,6 @@ func validateSupportedLanguages(r pyaml.Ecosystem) error {
 			continue
 		default:
 			return fmt.Errorf("%w: %v", errInvalid, fmt.Sprintf("language '%v'", r))
-		}
-	}
-	return nil
-}
-
-func validateSupportedClients(r pyaml.Ecosystem) error {
-	for _, lang := range r.Clients {
-		if _, ok := supportedClients[lang]; !ok {
-			return fmt.Errorf("%w: %v", errInvalid, fmt.Sprintf("client '%v'", r))
 		}
 	}
 	return nil

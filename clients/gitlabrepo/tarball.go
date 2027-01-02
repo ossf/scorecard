@@ -42,6 +42,9 @@ const (
 var (
 	errTarballNotFound  = errors.New("tarball not found")
 	errTarballCorrupted = errors.New("corrupted tarball")
+	errNotFound         = errors.New("not found")
+	errHTTPStatus       = errors.New("unexpected HTTP status")
+	errNoCommits        = errors.New("repository has no commits")
 	errZipSlip          = errors.New("ZipSlip path detected")
 	errTooManyRedirects = errors.New("stopped after 10 redirects")
 )
@@ -66,15 +69,21 @@ func extractAndValidateArchivePath(path, dest string) (string, error) {
 }
 
 type tarballHandler struct {
-	errSetup    error
-	once        *sync.Once
-	ctx         context.Context
-	repo        *gitlab.Project
-	repourl     *Repo
+	errSetup error
+	once     *sync.Once
+	ctx      context.Context
+	repo     *gitlab.Project
+	repourl  *Repo
+	// baseURL is the GitLab instance archive and CI lint requests go to.
+	// Empty means https:// and the repository's host.
+	baseURL     string
 	commitSHA   string
 	tempDir     string
 	tempTarFile string
 	files       []string
+	// extracted is set once tempDir holds the repository's files: the
+	// extracted tarball, or none for a repository with no commits.
+	extracted bool
 }
 
 type gitLabLint struct {
@@ -101,9 +110,17 @@ func (handler *tarballHandler) setup() error {
 			return
 		}
 
+		defer func() {
+			if err := handler.removeArchive(); err != nil && handler.errSetup == nil {
+				handler.errSetup = sce.WithMessage(sce.ErrScorecardInternal, err.Error())
+			}
+		}()
+
 		// setup tem dir/files and download repo tarball.
-		if err := handler.getTarball(); errors.Is(err, errTarballNotFound) {
-			log.Printf("unable to get tarball %v. Skipping...", err)
+		if err := handler.getTarball(); errors.Is(err, errNoCommits) {
+			// A repository with no commits has no files to list, and its
+			// local path is the empty extraction directory.
+			handler.extracted = true
 			return
 		} else if err != nil {
 			handler.errSetup = sce.WithMessage(sce.ErrScorecardInternal, err.Error())
@@ -111,52 +128,72 @@ func (handler *tarballHandler) setup() error {
 		}
 
 		// extract file names and content from tarball.
-		if err := handler.extractTarball(); errors.Is(err, errTarballCorrupted) {
-			log.Printf("unable to extract tarball %v. Skipping...", err)
-		} else if err != nil {
+		if err := handler.extractTarball(); err != nil {
 			handler.errSetup = sce.WithMessage(sce.ErrScorecardInternal, err.Error())
 		}
 	})
 	return handler.errSetup
 }
 
+func (handler *tarballHandler) instanceURL() string {
+	if handler.baseURL != "" {
+		return handler.baseURL
+	}
+	return "https://" + handler.repourl.Host()
+}
+
 func (handler *tarballHandler) getTarball() error {
-	url := fmt.Sprintf("https://%s/api/v4/projects/%d/repository/archive.tar.gz?sha=%s",
-		handler.repourl.Host(), handler.repo.ID, handler.commitSHA)
+	url := fmt.Sprintf("%s/api/v4/projects/%d/repository/archive.tar.gz?sha=%s",
+		handler.instanceURL(), handler.repo.ID, handler.commitSHA)
 
 	// Create a temp file.  This automatically appends a random number to the name.
 	tempDir, err := os.MkdirTemp("", repoDir)
 	if err != nil {
 		return fmt.Errorf("os.MkdirTemp: %w", err)
 	}
-	repoFile, err := os.CreateTemp(tempDir, repoFilename)
-	if err != nil {
-		return fmt.Errorf("%w io.Copy: %w", errTarballNotFound, err)
-	}
-	defer repoFile.Close()
-	err = handler.apiFunction(url, tempDir, repoFile)
-	if err != nil {
-		return fmt.Errorf("gitlab.apiFunction: %w", err)
-	}
-	// Gitlab url for pulling combined ci
-	url = fmt.Sprintf("https://%s/api/v4/projects/%d/ci/lint",
-		handler.repourl.Host(), handler.repo.ID)
-	ciFile, err := os.CreateTemp(tempDir, "gitlabscorecard_lint*.json")
+	// Set before the download, so cleanup removes the directory whether
+	// or not the download succeeds.
+	handler.tempDir = tempDir
+	// The archive and the CI lint response go next to the extraction
+	// directory, not into it, so the local path holds only the listed
+	// files.
+	repoFile, err := os.CreateTemp("", repoFilename)
 	if err != nil {
 		return fmt.Errorf("os.CreateTemp: %w", err)
 	}
-	err = handler.apiFunction(url, tempDir, ciFile)
+	defer repoFile.Close()
+	handler.tempTarFile = repoFile.Name()
+	err = handler.apiFunction(url, tempDir, repoFile)
+	// A 400 or 404 is expected only for a repository with no commits.
+	if errors.Is(err, errNotFound) && handler.repourl.noCommits() {
+		return errNoCommits
+	}
 	if err != nil {
 		return fmt.Errorf("gitlab.apiFunction: %w", err)
 	}
-	byteValue, err := os.ReadFile(ciFile.Name())
+	// Gitlab url for pulling combined ci, read at the archive's commit.
+	url = fmt.Sprintf("%s/api/v4/projects/%d/ci/lint?content_ref=%s",
+		handler.instanceURL(), handler.repo.ID, handler.commitSHA)
+	ciFile, err := os.CreateTemp("", "gitlabscorecard_lint*.json")
 	if err != nil {
-		return fmt.Errorf("os.ReadFile: %w", err)
+		return fmt.Errorf("os.CreateTemp: %w", err)
 	}
+	defer os.Remove(ciFile.Name())
+	defer ciFile.Close()
+	// A failed CI lint request leaves the merged CI file empty and the
+	// download continues. CI lint can return 401 or 403 for a readable
+	// repository, such as one with CI/CD disabled or private pipelines.
+	// Only the Packaging check reads the file, and it doesn't run on
+	// GitLab; revisit this if Packaging is ever enabled for GitLab.
 	var result gitLabLint
-	err = json.Unmarshal(byteValue, &result)
-	if err != nil {
-		return fmt.Errorf("json.Unmarshal: %w", err)
+	if err := handler.apiFunction(url, tempDir, ciFile); err == nil {
+		byteValue, err := os.ReadFile(ciFile.Name())
+		if err != nil {
+			return fmt.Errorf("os.ReadFile: %w", err)
+		}
+		if err := json.Unmarshal(byteValue, &result); err != nil {
+			result = gitLabLint{}
+		}
 	}
 
 	ciYaml, err := os.Create(tempDir + "/gitlabscorecard_flattened_ci.yaml")
@@ -172,9 +209,6 @@ func (handler *tarballHandler) getTarball() error {
 	if err != nil {
 		return fmt.Errorf("os.File.Sync: %w", err)
 	}
-
-	handler.tempDir = tempDir
-	handler.tempTarFile = repoFile.Name()
 
 	filename := strings.TrimPrefix(ciYaml.Name(), filepath.Clean(handler.tempDir)+string(os.PathSeparator))
 	handler.files = append(handler.files, filepath.ToSlash(filename))
@@ -196,7 +230,9 @@ func (handler *tarballHandler) apiFunction(url, tempDir string, repoFile *os.Fil
 	if err != nil {
 		return fmt.Errorf("http.NewRequestWithContext: %w", err)
 	}
-	req.Header.Set("PRIVATE-TOKEN", os.Getenv("GITLAB_AUTH_TOKEN"))
+	if token := tokenForHost(handler.repourl.Host()); token != "" {
+		req.Header.Set("PRIVATE-TOKEN", token)
+	}
 	// The archive endpoint commonly 302s to object storage or a CDN. Go only
 	// strips a fixed set of well-known auth headers across a redirect, so the
 	// PRIVATE-TOKEN would otherwise be replayed to whatever host we land on.
@@ -207,18 +243,22 @@ func (handler *tarballHandler) apiFunction(url, tempDir string, repoFile *os.Fil
 	client.CheckRedirect = checkTokenRedirect
 	resp, err := client.Do(req)
 	if err != nil {
-		return fmt.Errorf("%w io.Copy: %w", errTarballNotFound, err)
+		return fmt.Errorf("http.Client.Do: %w", err)
 	}
 	defer resp.Body.Close()
 
-	// Handler 400/404 errors.
+	// A failed HTTP response is not the content requested, so it is never
+	// written to repoFile.
 	switch resp.StatusCode {
+	case http.StatusOK:
 	case http.StatusNotFound, http.StatusBadRequest:
-		return fmt.Errorf("%w io.Copy: %w", errTarballNotFound, err)
+		return fmt.Errorf("%w (HTTP %d): %s", errNotFound, resp.StatusCode, url)
+	default:
+		return fmt.Errorf("%w %d: %s", errHTTPStatus, resp.StatusCode, url)
 	}
 	if _, err := io.Copy(repoFile, resp.Body); err != nil {
-		// If the incoming tarball is corrupted or the server times out.
-		return fmt.Errorf("%w io.Copy: %w", errTarballNotFound, err)
+		// This can happen if the connection drops or the server times out.
+		return fmt.Errorf("io.Copy: %w", err)
 	}
 	return nil
 }
@@ -229,6 +269,7 @@ func (handler *tarballHandler) extractTarball() error {
 	if err != nil {
 		return fmt.Errorf("os.OpenFile: %w", err)
 	}
+	defer in.Close()
 	gz, err := gzip.NewReader(in)
 	if err != nil {
 		return fmt.Errorf("%w: gzip.NewReader %v %w", errTarballCorrupted, handler.tempTarFile, err)
@@ -291,6 +332,7 @@ func (handler *tarballHandler) extractTarball() error {
 			continue
 		}
 	}
+	handler.extracted = true
 	return nil
 }
 
@@ -311,6 +353,22 @@ func (handler *tarballHandler) listFiles(predicate func(string) (bool, error)) (
 	return ret, nil
 }
 
+func (handler *tarballHandler) getLocalPath() (string, error) {
+	if err := handler.setup(); err != nil {
+		return "", fmt.Errorf("error during tarballHandler.setup: %w", err)
+	}
+	// setup skips a tarball it could not download or extract. tempDir is
+	// then empty, and filepath.Abs would return the working directory.
+	if !handler.extracted {
+		return "", fmt.Errorf("%w: repository contents unavailable", errTarballNotFound)
+	}
+	absTempDir, err := filepath.Abs(handler.tempDir)
+	if err != nil {
+		return "", fmt.Errorf("error during filepath.Abs: %w", err)
+	}
+	return absTempDir, nil
+}
+
 func (handler *tarballHandler) getFile(filename string) (*os.File, error) {
 	if err := handler.setup(); err != nil {
 		return nil, fmt.Errorf("error during tarballHandler.setup: %w", err)
@@ -322,6 +380,18 @@ func (handler *tarballHandler) getFile(filename string) (*os.File, error) {
 	return f, nil
 }
 
+// removeArchive deletes the downloaded archive once it has been extracted.
+func (handler *tarballHandler) removeArchive() error {
+	if handler.tempTarFile == "" {
+		return nil
+	}
+	if err := os.Remove(handler.tempTarFile); err != nil && !os.IsNotExist(err) {
+		return fmt.Errorf("os.Remove: %w", err)
+	}
+	handler.tempTarFile = ""
+	return nil
+}
+
 func (handler *tarballHandler) cleanup() error {
 	if err := os.RemoveAll(handler.tempDir); err != nil && !os.IsNotExist(err) {
 		return fmt.Errorf("os.Remove: %w", err)
@@ -329,5 +399,7 @@ func (handler *tarballHandler) cleanup() error {
 
 	// Remove old file so we don't iterate through them.
 	handler.files = nil
+	handler.tempDir = ""
+	handler.extracted = false
 	return nil
 }

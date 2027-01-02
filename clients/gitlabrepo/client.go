@@ -21,13 +21,16 @@ import (
 	"fmt"
 	"io"
 	"log"
-	"os"
+	"net/http"
+	"strings"
 	"time"
 
+	"github.com/hashicorp/go-cleanhttp"
 	gitlab "gitlab.com/gitlab-org/api/client-go"
 
 	"github.com/ossf/scorecard/v5/clients"
 	sce "github.com/ossf/scorecard/v5/errors"
+	"github.com/ossf/scorecard/v5/internal/redirectguard"
 )
 
 var (
@@ -111,6 +114,14 @@ func (client *Client) InitRepo(inputRepo clients.Repo, commitSHA string, commitD
 		client.repourl.owner = repo.Owner.Username
 	}
 
+	if strings.EqualFold(commitSHA, clients.HeadSHA) {
+		pinned, err := client.resolveHead(client.repourl.projectID, client.repourl.defaultBranch)
+		if err != nil {
+			return err
+		}
+		client.repourl.pinnedSHA = pinned
+	}
+
 	// Init contributorsHandler
 	client.contributors.init(client.repourl)
 
@@ -154,7 +165,7 @@ func (client *Client) InitRepo(inputRepo clients.Repo, commitSHA string, commitD
 	client.licenses.init(client.repourl, repo)
 
 	// Init tarballHandler
-	client.tarball.init(client.ctx, client.repourl, repo, commitSHA)
+	client.tarball.init(client.ctx, client.repourl, repo, client.repourl.fileRef())
 
 	// Init graphqlHandler
 	client.graphql.init(client.ctx, client.repourl)
@@ -162,12 +173,33 @@ func (client *Client) InitRepo(inputRepo clients.Repo, commitSHA string, commitD
 	return nil
 }
 
+// resolveHead returns the commit the default branch points to, so files
+// and the reported commit come from the same commit even if a push lands
+// during the scan. A project with no default branch or no commits has
+// nothing to pin and returns "" with no error.
+func (client *Client) resolveHead(projectID, branch string) (string, error) {
+	if branch == "" {
+		return "", nil
+	}
+	b, resp, err := client.glClient.Branches.GetBranch(projectID, branch)
+	if err != nil {
+		if resp != nil && resp.StatusCode == http.StatusNotFound {
+			return "", nil
+		}
+		return "", sce.WithMessage(sce.ErrRepoUnreachable, fmt.Sprintf("resolving HEAD: %v", err))
+	}
+	if b == nil || b.Commit == nil {
+		return "", nil
+	}
+	return b.Commit.ID, nil
+}
+
 func (client *Client) URI() string {
 	return fmt.Sprintf("%s/%s/%s", client.repourl.host, client.repourl.owner, client.repourl.project)
 }
 
 func (client *Client) LocalPath() (string, error) {
-	return "", nil
+	return client.tarball.getLocalPath()
 }
 
 func (client *Client) ListFiles(predicate func(string) (bool, error)) ([]string, error) {
@@ -278,17 +310,34 @@ func (client *Client) SearchCommits(request clients.SearchCommitsOptions) ([]cli
 }
 
 func (client *Client) Close() error {
-	return nil
+	return client.tarball.cleanup()
 }
 
 func CreateGitlabClient(ctx context.Context, host string) (clients.RepoClient, error) {
-	token := os.Getenv("GITLAB_AUTH_TOKEN")
-	return CreateGitlabClientWithToken(ctx, token, host)
+	return CreateGitlabClientWithToken(ctx, tokenForHost(host), host)
+}
+
+// newHTTPClient returns client-go's default HTTP client behind redirectguard.
+// client-go sets PRIVATE-TOKEN on each request, and http.Client copies that
+// header when it follows a redirect to another host.
+func newHTTPClient() *http.Client {
+	c := cleanhttp.DefaultPooledClient()
+	c.Transport = redirectguard.New(c.Transport)
+	return c
 }
 
 func CreateGitlabClientWithToken(ctx context.Context, token, host string) (clients.RepoClient, error) {
-	url := "https://" + host
-	client, err := gitlab.NewClient(token, gitlab.WithBaseURL(url))
+	c, err := newClient(ctx, token, "https://"+host)
+	if err != nil {
+		return nil, err
+	}
+	return c, nil
+}
+
+// newClient returns a client whose API requests go to the GitLab instance
+// at baseURL, such as https://gitlab.com.
+func newClient(ctx context.Context, token, baseURL string) (*Client, error) {
+	client, err := gitlab.NewClient(token, gitlab.WithBaseURL(baseURL), gitlab.WithHTTPClient(newHTTPClient()))
 	if err != nil {
 		return nil, fmt.Errorf("could not create gitlab client with error: %w", err)
 	}

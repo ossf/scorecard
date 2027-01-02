@@ -30,13 +30,11 @@ import (
 
 	"github.com/ossf/scorecard/v5/checker"
 	"github.com/ossf/scorecard/v5/clients"
-	"github.com/ossf/scorecard/v5/clients/azuredevopsrepo"
-	"github.com/ossf/scorecard/v5/clients/githubrepo"
-	"github.com/ossf/scorecard/v5/clients/gitlabrepo"
 	"github.com/ossf/scorecard/v5/clients/localdir"
 	orgpkg "github.com/ossf/scorecard/v5/cmd/internal/org"
 	pmc "github.com/ossf/scorecard/v5/cmd/internal/packagemanager"
 	docs "github.com/ossf/scorecard/v5/docs/checks"
+	"github.com/ossf/scorecard/v5/internal/forge"
 	sclog "github.com/ossf/scorecard/v5/log"
 	"github.com/ossf/scorecard/v5/options"
 	"github.com/ossf/scorecard/v5/pkg/scorecard"
@@ -48,18 +46,24 @@ import (
 var errChecksFailed = errors.New("one or more checks failed during execution")
 
 const (
-	scorecardLong = "A program that shows the OpenSSF scorecard for an open source software."
-	scorecardUse  = `./scorecard (--repo=<repo> | --local=<folder> | --org=<organization> | ` +
+	scorecardLong = `A program that shows the OpenSSF scorecard for an open source software.
+
+A token is required for remote repositories (not for --local), set as an environment
+variable: GITHUB_AUTH_TOKEN for GitHub (GITHUB_TOKEN, GH_AUTH_TOKEN and GH_TOKEN
+are also accepted), or GITLAB_AUTH_TOKEN for GitLab repositories.`
+	scorecardUse = `./scorecard (--repo=<repo> | --local=<folder> | --org=<organization> | ` +
 		`--{npm,pypi,rubygems,nuget}=<package_name>) [--checks=check1,...] [--show-details] [--show-annotations]`
-	scorecardShort = "OpenSSF Scorecard"
+	scorecardShort   = "OpenSSF Scorecard"
+	scorecardExample = "  scorecard --repo=github.com/ossf/scorecard"
 )
 
 // New creates a new instance of the scorecard command.
 func New(o *options.Options) *cobra.Command {
 	cmd := &cobra.Command{
-		Use:   scorecardUse,
-		Short: scorecardShort,
-		Long:  scorecardLong,
+		Use:     scorecardUse,
+		Short:   scorecardShort,
+		Long:    scorecardLong,
+		Example: scorecardExample,
 		PreRunE: func(cmd *cobra.Command, args []string) error {
 			err := o.Validate()
 			if err != nil {
@@ -264,39 +268,13 @@ func printCheckResults(repo string, enabledChecks checker.CheckNameToFnMap) {
 	}
 }
 
-// makeRepo helps turn a URI into the appropriate clients.Repo.
-// currently this is a decision between GitHub, GitLab, and Azure DevOps,
-// but may expand in the future.
+// makeRepo turns a URI into a repository on one of the registered forges.
 func makeRepo(uri string) (clients.Repo, error) {
-	var repo clients.Repo
-	var errGitHub, errGitLab, errAzureDevOps error
-	var compositeErr error
-
-	repo, errGitHub = githubrepo.MakeGithubRepo(uri)
-	if errGitHub == nil {
-		return repo, nil
+	repo, err := forge.Resolve(uri)
+	if err != nil {
+		return nil, fmt.Errorf("resolving repository: %w", err)
 	}
-	compositeErr = errors.Join(compositeErr, errGitHub)
-
-	_, experimental := os.LookupEnv("SCORECARD_EXPERIMENTAL")
-	if experimental {
-		repo, errAzureDevOps = azuredevopsrepo.MakeAzureDevOpsRepo(uri)
-		if errAzureDevOps == nil {
-			return repo, nil
-		}
-		compositeErr = errors.Join(compositeErr, errAzureDevOps)
-		if azuredevopsrepo.HasAzureDevOpsHost(uri) {
-			return nil, fmt.Errorf("unable to parse Azure DevOps repository URI: %w", errAzureDevOps)
-		}
-	}
-
-	repo, errGitLab = gitlabrepo.MakeGitlabRepo(uri)
-	if errGitLab == nil {
-		return repo, nil
-	}
-	compositeErr = errors.Join(compositeErr, errGitLab)
-
-	return nil, fmt.Errorf("unable to parse as github, gitlab, or azuredevops: %w", compositeErr)
+	return repo, nil
 }
 
 // processRepo performs the scanning and formatting for a single repo URI.

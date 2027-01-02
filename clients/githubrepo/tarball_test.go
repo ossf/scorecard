@@ -19,10 +19,12 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"log"
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
@@ -32,6 +34,7 @@ import (
 	"github.com/google/go-github/v82/github"
 
 	"github.com/ossf/scorecard/v5/clients"
+	sce "github.com/ossf/scorecard/v5/errors"
 )
 
 type listfileTest struct {
@@ -197,24 +200,35 @@ func setLogOutput(t *testing.T, w io.Writer) {
 }
 
 //nolint:paralleltest // modifying log output
-func Test_setup_empty_repo(t *testing.T) {
+func Test_setup_missing_tarball(t *testing.T) {
 	tests := []struct {
-		name    string
-		repo    string
-		wantLog bool
+		name      string
+		repo      string
+		noCommits bool
+		wantErr   bool
 	}{
 		{
-			name:    "org .github has no log message",
-			repo:    ".github",
-			wantLog: false,
+			name:      "org .github with no commits lists no files",
+			repo:      ".github",
+			noCommits: true,
 		},
 		{
-			name:    "non .github repo has log message",
+			name:      "repo with no commits lists no files",
+			repo:      "foo",
+			noCommits: true,
+		},
+		{
+			name:    "org .github with commits is an error",
+			repo:    ".github",
+			wantErr: true,
+		},
+		{
+			name:    "repo with commits is an error",
 			repo:    "foo",
-			wantLog: true,
+			wantErr: true,
 		},
 	}
-	// server always responds with bad request to trigger errTarballNotFound
+	// server always responds with bad request, as for a missing tarball
 	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusBadRequest)
 	}))
@@ -231,14 +245,108 @@ func Test_setup_empty_repo(t *testing.T) {
 			}
 			var buf bytes.Buffer
 			setLogOutput(t, &buf)
-			h.init(t.Context(), &r, clients.HeadSHA)
-			err := h.setup()
-			if err != nil {
-				t.Fatalf("unexpected error: %v", err)
+			h.init(t.Context(), &r, clients.HeadSHA, tt.noCommits)
+			t.Cleanup(func() {
+				if err := h.cleanup(); err != nil {
+					t.Error(err)
+				}
+			})
+			files, err := h.listFiles(func(string) (bool, error) { return true, nil })
+			if (err != nil) != tt.wantErr {
+				t.Fatalf("listFiles() error = %v, wantErr %t", err, tt.wantErr)
 			}
-			if (tt.wantLog) != (buf.Len() > 0) {
-				t.Errorf("wanted log: %t, log: %q", tt.wantLog, buf.String())
+			if tt.wantErr && !errors.Is(err, sce.ErrScorecardInternal) {
+				t.Errorf("listFiles() error = %v, want %v", err, sce.ErrScorecardInternal)
+			}
+			if len(files) != 0 {
+				t.Errorf("listFiles() = %q, want no files", files)
+			}
+			path, err := h.getLocalPath()
+			switch {
+			case tt.wantErr && err == nil:
+				t.Errorf("getLocalPath() = %q, nil error; want the download failure", path)
+			case !tt.wantErr && err != nil:
+				t.Errorf("getLocalPath(): %v, want an empty directory", err)
+			}
+			if buf.Len() > 0 {
+				t.Errorf("logged %q, want nothing", buf.String())
 			}
 		})
+	}
+}
+
+func Test_setup_HTTP_failure_is_not_an_empty_repo(t *testing.T) {
+	t.Parallel()
+	for _, status := range []int{http.StatusForbidden, http.StatusTooManyRequests, http.StatusServiceUnavailable} {
+		t.Run(fmt.Sprintf("status_%d", status), func(t *testing.T) {
+			t.Parallel()
+			ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				w.WriteHeader(status)
+				if _, err := w.Write([]byte(`{"message":"archive unavailable"}`)); err != nil {
+					t.Errorf("write response: %v", err)
+				}
+			}))
+			t.Cleanup(ts.Close)
+
+			archiveURL := ts.URL + "/{archive_format}{/ref}"
+			repo := github.Repository{ArchiveURL: &archiveURL}
+			handler := tarballHandler{httpClient: ts.Client()}
+			handler.init(t.Context(), &repo, clients.HeadSHA, false)
+			files, err := handler.listFiles(func(string) (bool, error) { return true, nil })
+			if err == nil || !strings.Contains(err.Error(), fmt.Sprintf("%d", status)) {
+				t.Fatalf("expected HTTP %d error, got files %v and error %v", status, files, err)
+			}
+			if handler.tempDir != "" {
+				t.Fatalf("HTTP failure created temporary archive directory %q", handler.tempDir)
+			}
+		})
+	}
+}
+
+func TestLocalPathHoldsOnlyListedFiles(t *testing.T) {
+	t.Parallel()
+	archive, err := os.ReadFile("testdata/basic.tar.gz")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if _, err := w.Write(archive); err != nil {
+			t.Error(err)
+		}
+	}))
+	t.Cleanup(ts.Close)
+
+	h := tarballHandler{httpClient: ts.Client()}
+	name := "repo"
+	archiveURL := ts.URL + "/{archive_format}"
+	h.init(t.Context(), &github.Repository{Name: &name, ArchiveURL: &archiveURL}, clients.HeadSHA, false)
+	t.Cleanup(func() {
+		if err := h.cleanup(); err != nil {
+			t.Error(err)
+		}
+	})
+
+	listed, err := h.listFiles(func(string) (bool, error) { return true, nil })
+	if err != nil {
+		t.Fatal(err)
+	}
+	path, err := h.getLocalPath()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var onDisk []string
+	err = filepath.WalkDir(path, func(p string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() {
+			return err
+		}
+		rel, err := filepath.Rel(path, p)
+		onDisk = append(onDisk, filepath.ToSlash(rel))
+		return err
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if diff := cmp.Diff(listed, onDisk, cmpopts.SortSlices(isSortedString)); diff != "" {
+		t.Errorf("files in the local path differ from the listed files (-listed +on disk):\n%s", diff)
 	}
 }
