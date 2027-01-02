@@ -30,6 +30,7 @@ import (
 	"github.com/microsoft/azure-devops-go-api/azuredevops/v7"
 
 	sce "github.com/ossf/scorecard/v5/errors"
+	"github.com/ossf/scorecard/v5/internal/redirectguard"
 )
 
 const (
@@ -41,19 +42,38 @@ const (
 var (
 	errUnexpectedStatusCode = errors.New("unexpected status code")
 	errZipNotFound          = errors.New("zip not found")
+	errNoCommits            = errors.New("repository has no commits")
 	errInvalidFilePath      = errors.New("invalid zip file: contains file path outside of target directory")
 	errFileTooLarge         = errors.New("file too large, possible zip bomb")
 )
 
 type zipHandler struct {
-	client      *azuredevops.Client
-	errSetup    error
-	once        *sync.Once
-	ctx         context.Context
-	repourl     *Repo
+	client *azuredevops.Client
+	// httpClient sends the archive request client builds.
+	httpClient *http.Client
+	errSetup   error
+	once       *sync.Once
+	ctx        context.Context
+	repourl    *Repo
+	// baseURL is the Azure DevOps instance the archive is downloaded
+	// from, such as https://dev.azure.com.
+	baseURL     string
 	tempDir     string
 	tempZipFile string
 	files       []string
+}
+
+func newZipHandler(client *azuredevops.Client, baseURL string) *zipHandler {
+	return &zipHandler{
+		client:  client,
+		baseURL: baseURL,
+		// The archive endpoint may redirect to storage on another host.
+		// The request carries the token in Authorization, which Go keeps
+		// on a redirect to the same hostname on another port or scheme,
+		// or to a subdomain. redirectguard drops it on any change of
+		// origin.
+		httpClient: &http.Client{Transport: redirectguard.New(nil)},
+	}
 }
 
 func (z *zipHandler) init(ctx context.Context, repourl *Repo) {
@@ -69,8 +89,16 @@ func (z *zipHandler) setup() error {
 			z.errSetup = sce.WithMessage(sce.ErrScorecardInternal, err.Error())
 			return
 		}
+		defer func() {
+			if err := z.removeArchive(); err != nil && z.errSetup == nil {
+				z.errSetup = sce.WithMessage(sce.ErrScorecardInternal, err.Error())
+			}
+		}()
 
-		if err := z.getZipfile(); err != nil {
+		if err := z.getZipfile(); errors.Is(err, errNoCommits) {
+			// A repository with no commits has no files to list.
+			return
+		} else if err != nil {
 			z.errSetup = sce.WithMessage(sce.ErrScorecardInternal, err.Error())
 			return
 		}
@@ -89,16 +117,22 @@ func (z *zipHandler) getZipfile() error {
 	if err != nil {
 		return fmt.Errorf("os.MkdirTemp: %w", err)
 	}
-	repoFile, err := os.CreateTemp(tempDir, repoFilename)
+	// Set before the download, so cleanup removes the directory whether
+	// or not the download succeeds.
+	z.tempDir = tempDir
+	// The archive goes next to the extraction directory, not into it, so
+	// the local path holds only the repository's files.
+	repoFile, err := os.CreateTemp("", repoFilename)
 	if err != nil {
 		return fmt.Errorf("%w io.Copy: %w", errZipNotFound, err)
 	}
 	defer repoFile.Close()
+	z.tempZipFile = repoFile.Name()
 
 	// The zip download API is not exposed in the Azure DevOps Go SDK, so we need to construct the request manually.
 	baseURL := fmt.Sprintf(
-		"https://%s/%s/%s/_apis/git/repositories/%s/items",
-		z.repourl.host,
+		"%s/%s/%s/_apis/git/repositories/%s/items",
+		z.baseURL,
 		z.repourl.organization,
 		z.repourl.project,
 		z.repourl.id)
@@ -110,13 +144,9 @@ func (z *zipHandler) getZipfile() error {
 	queryParams.Add("resolveLfs", "true")
 	queryParams.Add("$format", "zip")
 
-	if z.repourl.commitSHA == headCommit {
-		queryParams.Add("versionDescriptor.versionType", "branch")
-		queryParams.Add("versionDescriptor.version", z.repourl.defaultBranch)
-	} else {
-		queryParams.Add("versionDescriptor.versionType", "commit")
-		queryParams.Add("versionDescriptor.version", z.repourl.commitSHA)
-	}
+	v := z.repourl.version()
+	queryParams.Add("versionDescriptor.versionType", string(*v.VersionType))
+	queryParams.Add("versionDescriptor.version", *v.Version)
 
 	parsedURL := fmt.Sprintf("%s?%s", baseURL, queryParams.Encode())
 
@@ -134,11 +164,17 @@ func (z *zipHandler) getZipfile() error {
 		return fmt.Errorf("client.CreateRequestMessage: %w", err)
 	}
 
-	res, err := z.client.SendRequest(req)
+	res, err := z.httpClient.Do(req)
 	if err != nil {
-		return fmt.Errorf("client.SendRequest: %w", err)
+		return fmt.Errorf("httpClient.Do: %w", err)
 	}
 	defer res.Body.Close()
+	if (res.StatusCode == http.StatusNotFound || res.StatusCode == http.StatusBadRequest) && z.repourl.noCommits() {
+		return errNoCommits
+	}
+	if res.StatusCode < 200 || res.StatusCode >= 300 {
+		return fmt.Errorf("client.SendRequest: %w", z.client.UnwrapError(res))
+	}
 
 	if res.StatusCode != http.StatusOK {
 		return fmt.Errorf("%w: status code %d", errUnexpectedStatusCode, res.StatusCode)
@@ -148,9 +184,18 @@ func (z *zipHandler) getZipfile() error {
 		return fmt.Errorf("io.Copy: %w", err)
 	}
 
-	z.tempDir = tempDir
-	z.tempZipFile = repoFile.Name()
+	return nil
+}
 
+// removeArchive deletes the downloaded archive once it has been extracted.
+func (z *zipHandler) removeArchive() error {
+	if z.tempZipFile == "" {
+		return nil
+	}
+	if err := os.Remove(z.tempZipFile); err != nil && !os.IsNotExist(err) {
+		return fmt.Errorf("os.Remove: %w", err)
+	}
+	z.tempZipFile = ""
 	return nil
 }
 
