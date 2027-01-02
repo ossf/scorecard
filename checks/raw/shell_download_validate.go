@@ -96,26 +96,69 @@ func isDownloadUtility(cmd []string) bool {
 }
 
 func getWgetOutputFile(cmd []string) (pathfn string, ok bool, err error) {
-	if isBinaryName("wget", cmd[0]) {
-		for i := 1; i < len(cmd)-1; i++ {
-			// Find -O output, or use the basename from url.
-			if strings.EqualFold(cmd[i], "-O") {
-				return cmd[i+1], true, nil
+	fn, ok, err := wgetOutputFile(cmd)
+	if ok && fn == "-" {
+		// "-" writes to standard output, not to a file.
+		return "", false, err
+	}
+	return fn, ok, err
+}
+
+// wgetShortOutputFile parses a group of short wget options such as -qO.
+func wgetShortOutputFile(arg, next string, hasNext bool) (string, bool) {
+	if !strings.HasPrefix(arg, "-") || strings.HasPrefix(arg, "--") {
+		return "", false
+	}
+	for j := 1; j < len(arg); j++ {
+		opt := arg[j]
+		if opt == 'O' {
+			if j+1 < len(arg) {
+				return arg[j+1:], true
 			}
+			return next, hasNext
+		}
+		// Another option that takes an argument consumes the rest of the group.
+		// Lowercase -o specifies the log file.
+		if strings.IndexByte("oaeiBtTwQPUAlADRIOX", opt) >= 0 {
+			break
+		}
+	}
+	return "", false
+}
+
+func wgetOutputFile(cmd []string) (pathfn string, ok bool, err error) {
+	if !isBinaryName("wget", cmd[0]) {
+		return "", false, nil
+	}
+	for i := 1; i < len(cmd); i++ {
+		arg := cmd[i]
+		if arg == "--output-document" && i+1 < len(cmd) {
+			return cmd[i+1], true, nil
+		}
+		if strings.HasPrefix(arg, "--output-document=") && len(arg) > len("--output-document=") {
+			return strings.TrimPrefix(arg, "--output-document="), true, nil
+		}
+		var next string
+		hasNext := i+1 < len(cmd)
+		if hasNext {
+			next = cmd[i+1]
+		}
+		if fn, found := wgetShortOutputFile(arg, next, hasNext); found {
+			return fn, true, nil
+		}
+	}
+
+	// Could not find -O / --output-document option, use the URL's name instead.
+	for i := 1; i < len(cmd); i++ {
+		if !strings.HasPrefix(cmd[i], "http") {
+			continue
 		}
 
-		// Could not find -O option, use the url's name instead.
-		for i := 1; i < len(cmd); i++ {
-			if !strings.HasPrefix(cmd[i], "http") {
-				continue
-			}
-
-			u, err := url.Parse(cmd[i])
-			if err != nil {
-				return "", false, sce.WithMessage(sce.ErrScorecardInternal, fmt.Sprintf("url.Parse: %v", err))
-			}
-			return path.Base(u.Path), true, nil
+		u, err := url.Parse(cmd[i])
+		if err != nil {
+			return "", false, sce.WithMessage(sce.ErrScorecardInternal, fmt.Sprintf("url.Parse: %v", err))
 		}
+		return path.Base(u.Path), true, nil
 	}
 	return "", false, nil
 }
